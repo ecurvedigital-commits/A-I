@@ -1,0 +1,48 @@
+{
+  "name": "aplusi-pims",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "db:dev": "node scripts/dev-mongo.mjs",
+    "db:init": "node scripts/init-replica-set.mjs",
+    "seed": "npm run seed -w server",
+    "create-admin": "npm run create-admin -w server",
+    "dev": "concurrently -k -n server,client \"npm run dev -w server\" \"npm run dev -w client\"",
+    "typecheck": "concurrently -g \"tsc -p shared\" \"tsc -p server\" \"tsc -p client\"",
+    "test": "npm test -w server",
+    "build": "npm run build -w client && npm run build -w server",
+    "start": "npm start -w server",
+    "service:install": "node scripts/service.mjs install",
+    "service:uninstall": "node scripts/service.mjs uninstall",
+    "test:e2e": "node scripts/e2e.mjs",
+    "backup": "npm run backup -w server"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/express-session": "^1.19.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/supertest": "^7.2.1",
+    "@vitejs/plugin-react": "^5.2.0",
+    "concurrently": "^10.1.0",
+    "esbuild": "^0.28.2",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "node-windows": "^1.0.0-beta.8"
+  }
+}

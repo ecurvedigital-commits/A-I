@@ -1,0 +1,7 @@
+node_modules
+dist
+.env
+client/public/pdfjs
+*.log
+/daemon
+*.tsbuildinfo
