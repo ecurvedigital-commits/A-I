@@ -9,7 +9,7 @@ import {
   effectiveFlags, isAdmin, projectAccess, requireAdmin, requireFlag, requireManager, type Actor,
 } from '../policies/permissions.ts';
 import { badRequest, conflict, notFound } from '../utils/errors.ts';
-import { checkProjectFolder, fileError, joinInside, resolveInside } from '../utils/safePath.ts';
+import { checkProjectFolder, fileError, joinInside, onDisk, resolveInside } from '../utils/safePath.ts';
 import { withTx } from '../utils/tx.ts';
 import { audit } from './audit.ts';
 import { getSettings, projectRoots } from './settings.ts';
@@ -29,7 +29,7 @@ export async function getProject(actor: Actor, id: string) {
 }
 
 async function isFolder(folder: string) {
-  try { return (await fs.stat(folder)).isDirectory(); } catch (err) {
+  try { return (await fs.stat(onDisk(folder))).isDirectory(); } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
     throw fileError(err);
   }
@@ -37,7 +37,7 @@ async function isFolder(folder: string) {
 
 /** mkdir never replaces anything: a folder that already exists is left exactly as it is. */
 async function makeFolder(folder: string) {
-  try { await fs.mkdir(folder); } catch (err) {
+  try { await fs.mkdir(onDisk(folder)); } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw fileError(err);
     if (!(await isFolder(folder))) throw conflict('A file with the same name as a template folder already exists.');
   }
@@ -54,7 +54,7 @@ async function yearFolder(category: ProjectCategory, year: number) {
 }
 async function subfolders(folder: string): Promise<string[]> {
   try {
-    return (await fs.readdir(folder, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
+    return (await fs.readdir(onDisk(folder), { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return []; // the first project of this year
     throw fileError(err);
@@ -92,9 +92,9 @@ async function makeProjectFolders(data: z.output<typeof createProjectSchema>) {
     throw conflict(`Number ${data.serial} is already used in ${data.year}. Choose another number, or link the existing folder.`);
   }
   const made: string[] = [];
-  const undo = async () => { for (const folder of made.reverse()) await fs.rmdir(folder).catch(() => {}); }; // rmdir only removes empty folders
+  const undo = async () => { for (const folder of made.reverse()) await fs.rmdir(onDisk(folder)).catch(() => {}); }; // rmdir only removes empty folders
   try {
-    for (const folder of [folderPath, ...folders]) { await fs.mkdir(folder); made.push(folder); }
+    for (const folder of [folderPath, ...folders]) { await fs.mkdir(onDisk(folder)); made.push(folder); }
   } catch (err) {
     await undo();
     if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw conflict('This project folder was just created by someone else.');

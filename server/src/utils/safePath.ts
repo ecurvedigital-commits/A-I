@@ -3,10 +3,21 @@ import path from 'node:path';
 import { AppError, badRequest, forbidden, notFound } from './errors.ts';
 
 const win = path.win32;
+const linux = path.sep === '/';
+
+/** Project paths are written the Windows way everywhere (saved, shown, compared). On a Linux server the disk needs "/". */
+export const onDisk = (p: string) => (linux ? p.replaceAll('\\', '/') : p);
 
 export function isInside(root: string, target: string): boolean {
   const rel = win.relative(win.resolve(root), win.resolve(target));
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${win.sep}`) && !win.isAbsolute(rel));
+}
+
+/** For real paths on the disk. Linux sees "A" and "a" as two folders, Windows does not. */
+function isInsideOnDisk(root: string, target: string): boolean {
+  if (!linux) return isInside(root, target);
+  const rel = path.relative(root, target);
+  return rel === '' || (rel !== '..' && !rel.startsWith('../'));
 }
 
 /** Text check only: joins a relative path to the root and rejects anything that would leave it. */
@@ -30,8 +41,8 @@ export function fileError(err: unknown): Error {
 export async function resolveInside(root: string, relative: string): Promise<string> {
   const full = joinInside(root, relative);
   try {
-    const [realRoot, realTarget] = [await fs.realpath(root), await fs.realpath(full)];
-    if (!isInside(realRoot, realTarget)) throw forbidden('This path is outside the project folder.');
+    const [realRoot, realTarget] = [await fs.realpath(onDisk(root)), await fs.realpath(onDisk(full))];
+    if (!isInsideOnDisk(realRoot, realTarget)) throw forbidden('This path is outside the project folder.');
     return realTarget;
   } catch (err) {
     throw fileError(err);
@@ -42,8 +53,8 @@ const isNetworkPath = (folder: string) => /^\\\\[^\\?.][^\\]*\\[^\\]+/.test(fold
 /** Checks the folder that holds all projects, as typed in the settings. It must exist now, so a typing mistake is noticed at once. */
 export async function checkProjectsRoot(folder: string, allowLocal: boolean): Promise<string> {
   const clean = win.normalize(folder.replaceAll('/', '\\')).replace(/\\+$/, '');
-  if (!isNetworkPath(clean) && !(allowLocal && /^[A-Za-z]:\\./.test(clean))) throw badRequest('Use the network path of the projects folder, for example \\\\Server007\\d\\projects, not a drive letter.');
-  if (!(await fs.stat(clean).catch(() => null))?.isDirectory()) throw badRequest(`The folder ${clean} cannot be opened from this computer. Check the path and the permission.`);
+  if (!isNetworkPath(clean) && !(allowLocal && (/^[A-Za-z]:\\./.test(clean) || (linux && /^\\[^\\]/.test(clean))))) throw badRequest('Use the network path of the projects folder, for example \\\\Server007\\d\\projects, not a drive letter.');
+  if (!(await fs.stat(onDisk(clean)).catch(() => null))?.isDirectory()) throw badRequest(`The folder ${clean} cannot be opened from this computer. Check the path and the permission.`);
   return clean;
 }
 

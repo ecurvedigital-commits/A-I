@@ -18,7 +18,7 @@ declare global {
 
 const HOURS_12 = 12 * 60 * 60 * 1000;
 export const COOKIE = 'pims.sid';
-const secureCookie = () => Boolean(config.httpsPfx);
+const secureCookie = () => Boolean(config.httpsPfx) || config.behindProxy;
 export const cookieOptions = () => ({ httpOnly: true, sameSite: 'strict' as const, secure: secureCookie(), path: '/' });
 
 export function sessionMiddleware(): RequestHandler {

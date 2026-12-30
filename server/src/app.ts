@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
-import { rootDir } from './config.ts';
+import { config, rootDir } from './config.ts';
 import { codeRoutes, columnRoutes, memberRoutes, dashboardRoutes, projectRoutes, publicSettings, settingRoutes, userRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
 import { fileRoutes, itemRoutes, revisionRoutes } from './routes/registers.ts';
@@ -14,8 +14,9 @@ import { AppError } from './utils/errors.ts';
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  if (config.behindProxy) app.set('trust proxy', 1); // the real address of the visitor, needed for the login limit
   app.use(helmet({
-    strictTransportSecurity: false, // the office certificate is self-made; HSTS would lock staff out if it is renewed badly
+    strictTransportSecurity: config.behindProxy, // the office certificate is self-made; HSTS would lock staff out if it is renewed badly
     contentSecurityPolicy: {
       useDefaults: false,
       directives: {

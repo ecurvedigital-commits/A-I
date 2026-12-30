@@ -34,7 +34,7 @@ export async function browse(actor: Actor, projectId: string, relative: string) 
     const entries = await Promise.all(visible.map(async (e) => {
       const base = { name: e.name, path: path.win32.join(relative, e.name), folder: e.isDirectory(), size: 0, modifiedAt: null as Date | null };
       if (base.folder) return base;
-      const stat = await fs.stat(path.win32.join(folder, e.name)).catch(() => null);
+      const stat = await fs.stat(path.join(folder, e.name)).catch(() => null);
       return { ...base, size: stat?.size ?? 0, modifiedAt: stat?.mtime ?? null };
     }));
     entries.sort((a, b) => Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name, undefined, { numeric: true }));

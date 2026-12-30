@@ -1,0 +1,51 @@
+# The whole app on an internet server: database, app and HTTPS. Start it with: bash deploy/setup.sh
+name: pims
+services:
+  mongo:
+    image: mongo:8.0
+    hostname: mongo
+    restart: unless-stopped
+    command: ["--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "1"]
+    # Not reachable from the internet: only the app can open it.
+    volumes: ["mongo:/data/db"]
+    healthcheck:
+      # Makes the replica set the first time, and is only healthy when the database can be written to.
+      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status() } catch { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }) } if (!db.hello().isWritablePrimary) quit(1)"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  app:
+    build: .
+    restart: unless-stopped
+    init: true
+    depends_on: { mongo: { condition: service_healthy } }
+    volumes: ["data:/data"]
+    environment:
+      NODE_ENV: production
+      TZ: Asia/Kolkata
+      HOST: 0.0.0.0
+      PORT: "4000"
+      BEHIND_PROXY: "true"
+      MONGO_URL: mongodb://mongo:27017/pims?replicaSet=rs0
+      SESSION_SECRET: ${SESSION_SECRET:?Run deploy/setup.sh first}
+      FILE_ROOTS: /data/projects
+      ALLOW_LOCAL_PATHS: "true"
+      DATA_DIR: /data/app
+      BACKUP_DIR: /data/backups
+      MONGODUMP_PATH: mongodump
+      PDF_BROWSER_PATH: /usr/bin/chromium
+
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443"]
+    # Gets and renews the HTTPS certificate by itself.
+    command: ["caddy", "reverse-proxy", "--from", "${DOMAIN:?Run deploy/setup.sh first}", "--to", "app:4000"]
+    volumes: ["caddy:/data"]
+
+volumes:
+  mongo:
+  data:
+  caddy:

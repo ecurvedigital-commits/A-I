@@ -19,12 +19,16 @@ export const config = {
   allowLocalPaths: env.ALLOW_LOCAL_PATHS === 'true',
   /** App-controlled folder: temporary review copies and issued transmittal PDFs. */
   dataDir: path.resolve(rootDir, env.DATA_DIR ?? '../pims-data/app'),
+  /** The app is behind a web server on the internet that does the HTTPS (Caddy, see docker-compose.yml). */
+  behindProxy: env.BEHIND_PROXY === 'true',
   httpsPfx: env.HTTPS_PFX ?? '',
   httpsPfxPassword: env.HTTPS_PFX_PASSWORD ?? '',
   backupDir: env.BACKUP_DIR ?? '',
   backupKeepDays: Number(env.BACKUP_KEEP_DAYS ?? 30),
   mongodumpPath: env.MONGODUMP_PATH ?? 'mongodump',
   pdfBrowserChannel: env.PDF_BROWSER_CHANNEL ?? 'msedge',
+  /** Linux: the browser program that makes the PDFs, instead of Microsoft Edge. */
+  pdfBrowserPath: env.PDF_BROWSER_PATH ?? '',
 };
 
 export const lockedDir = () => path.join(config.dataDir, 'review-copies');
@@ -36,5 +40,5 @@ export function checkConfig() {
   if (config.sessionSecret.length < 32) throw new Error('SESSION_SECRET in .env must be at least 32 characters.');
   if (!config.fileRoots.length) throw new Error('FILE_ROOTS in .env is empty. Add at least one file server folder.');
   const local = config.host === '127.0.0.1' || config.host === 'localhost';
-  if (!local && !config.httpsPfx) throw new Error('HTTPS_PFX is required when the app is reachable from the network.');
+  if (!local && !config.httpsPfx && !config.behindProxy) throw new Error('HTTPS_PFX is required when the app is reachable from the network.');
 }

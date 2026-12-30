@@ -12,6 +12,7 @@ import { ensureColumns } from './services/columns.ts';
 import { createTask, startTask } from './services/tasks.ts';
 import { createUser } from './services/users.ts';
 import { samplePdf } from './utils/samplePdf.ts';
+import { onDisk } from './utils/safePath.ts';
 import { addDays, today } from './utils/dates.ts';
 
 if (config.production) throw new Error('The seed script is for development only.');
@@ -48,7 +49,7 @@ await Code.create([
 ]);
 
 const folderPath = path.win32.join(config.fileRoots[0], 'P001');
-await fs.mkdir(path.join(folderPath, 'Drawings'), { recursive: true });
+await fs.mkdir(onDisk(path.win32.join(folderPath, 'Drawings')), { recursive: true });
 const project = await Project.create({ code: 'P001', name: 'Sample House', folderPath, metadata: { clientName: 'Sample Client', location: 'Sample City' }, createdBy: senior.id });
 const projectId = String(project._id);
 const all = { canCreateRegister: true, canReview: true, isLead: true, canApproveIssue: true, canIssue: true };
@@ -67,7 +68,7 @@ await startTask(junior, String(planTask._id));
 for (const [owner, classCode, title, taskId] of [[junior, 'AR', 'Ground floor plan', planTask._id], [draftsman, 'ST', 'Beam layout', beamTask._id]] as const) {
   const item = await createItem(owner, { projectId, itemType: 'DRAWING', domainCode: 'B01', classCode, title, folder: '', taskId: String(taskId) });
   const file = `Drawings\\${item.number}.pdf`;
-  await fs.writeFile(path.win32.join(folderPath, file), samplePdf(item.number, title), { flag: 'wx' }).catch((e) => { if (e.code !== 'EEXIST') throw e; });
+  await fs.writeFile(onDisk(path.win32.join(folderPath, file)), samplePdf(item.number, title), { flag: 'wx' }).catch((e) => { if (e.code !== 'EEXIST') throw e; });
   await addFileRef(owner, String(item._id), { path: file, sheetId: '' });
   const revision = await mongoose.model('Revision').findOne({ registerItemId: item._id });
   await startWork(owner, String(revision!._id));

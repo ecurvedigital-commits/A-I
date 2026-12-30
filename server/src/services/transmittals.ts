@@ -193,8 +193,8 @@ async function renderPdf(html: string): Promise<Buffer> {
   }
 }
 async function renderOnce(html: string): Promise<Buffer> {
-  // Uses Microsoft Edge, which is part of Windows, so nothing has to be downloaded.
-  const starting = chromium.launch({ channel: config.pdfBrowserChannel, headless: true, timeout: PDF_TIME_LIMIT });
+  // On Windows this is Microsoft Edge, which is always there, so nothing has to be downloaded.
+  const starting = chromium.launch({ ...(config.pdfBrowserPath ? { executablePath: config.pdfBrowserPath } : { channel: config.pdfBrowserChannel }), headless: true, timeout: PDF_TIME_LIMIT });
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error('Time limit reached')), PDF_TIME_LIMIT); });
   const work = async () => {
