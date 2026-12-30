@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import argon2 from 'argon2';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { expect } from 'vitest';
@@ -10,6 +9,7 @@ import { connectDb } from '../src/db.ts';
 import { Code, Project, ProjectMember, Revision, User } from '../src/models/index.ts';
 import { ensureLists } from '../src/services/codes.ts';
 import { ensureColumns } from '../src/services/columns.ts';
+import { hashPassword } from '../src/utils/password.ts';
 import { samplePdf } from '../src/utils/samplePdf.ts';
 
 export const PASSWORD = 'Test-password-1';
@@ -20,7 +20,7 @@ let passwordHash: string;
 
 export async function start() {
   await connectDb();
-  passwordHash = await argon2.hash(PASSWORD);
+  passwordHash = await hashPassword(PASSWORD);
   app = createApp();
   fs.mkdirSync(projectDir, { recursive: true });
   await ensureColumns();

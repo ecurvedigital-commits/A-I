@@ -1,18 +1,18 @@
-import argon2 from 'argon2';
 import type { z } from 'zod';
 import type { changePasswordSchema, createUserSchema, updateUserSchema } from '@pims/shared';
 import { User } from '../models/index.ts';
 import { requireAdmin, same, type Actor } from '../policies/permissions.ts';
 import { AppError, badRequest, conflict, notFound } from '../utils/errors.ts';
+import { hashPassword, verifyPassword } from '../utils/password.ts';
 import { withTx } from '../utils/tx.ts';
 import { audit } from './audit.ts';
 
 // Compared when the username is unknown, so a wrong username takes as long as a wrong password.
-const dummyHash = argon2.hash('not-a-real-password');
+const dummyHash = hashPassword('not-a-real-password');
 
 export async function checkLogin(username: string, password: string) {
   const user = await User.findOne({ username }).select('+passwordHash').lean();
-  const valid = await argon2.verify(user?.passwordHash ?? (await dummyHash), password);
+  const valid = await verifyPassword(user?.passwordHash ?? (await dummyHash), password);
   if (!user || !valid || !user.active) throw new AppError(401, 'LOGIN_FAILED', 'The username or password is not correct.');
   return user;
 }
@@ -24,7 +24,7 @@ export async function listUsers(actor: Actor) {
 
 export async function createUser(actor: Actor | null, data: z.output<typeof createUserSchema>, mustChangePassword = true) {
   if (actor) requireAdmin(actor);
-  const passwordHash = await argon2.hash(data.password);
+  const passwordHash = await hashPassword(data.password);
   return withTx(async (session) => {
     if (await User.exists({ username: data.username }).session(session)) throw conflict('This username is already used.');
     const { name, username, role } = data;
@@ -48,7 +48,7 @@ export async function updateUser(actor: Actor, id: string, data: z.output<typeof
 }
 
 async function storePassword(actor: Actor, id: string, password: string, mustChangePassword: boolean) {
-  const passwordHash = await argon2.hash(password);
+  const passwordHash = await hashPassword(password);
   await withTx(async (session) => {
     const user = await User.findOneAndUpdate({ _id: id, deletedAt: null }, { $set: { passwordHash, mustChangePassword, passwordChangedAt: new Date() } }, { session });
     if (!user) throw notFound('User');
@@ -61,7 +61,7 @@ export async function resetPassword(actor: Actor, id: string, password: string) 
 }
 export async function changePassword(actor: Actor, data: z.output<typeof changePasswordSchema>) {
   const user = await User.findById(actor.id).select('+passwordHash').lean();
-  if (!user || !(await argon2.verify(user.passwordHash, data.currentPassword))) throw badRequest('The current password is not correct.');
+  if (!user || !(await verifyPassword(user.passwordHash, data.currentPassword))) throw badRequest('The current password is not correct.');
   if (data.currentPassword === data.newPassword) throw badRequest('Choose a password that is different from the current one.');
   await storePassword(actor, actor.id, data.newPassword, false);
 }
