@@ -28,6 +28,8 @@ export const config = {
 };
 
 export const lockedDir = () => path.join(config.dataDir, 'review-copies');
+/** Pictures of finished work, one folder for each token. */
+export const workImageDir = () => path.join(config.dataDir, 'work-images');
 export const transmittalDir = () => path.join(config.dataDir, 'transmittals');
 
 export function checkConfig() {

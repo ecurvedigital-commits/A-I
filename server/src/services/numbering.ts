@@ -1,4 +1,5 @@
 import type { ClientSession } from 'mongoose';
+import { showFolder, tokenNumber } from '@pims/shared';
 import { Counter, IssuedNumber } from '../models/index.ts';
 import type { Actor } from '../policies/permissions.ts';
 import { getSettings } from './settings.ts';
@@ -20,7 +21,7 @@ export async function codeSequence(project: { _id: Id; code: string }, domainCod
 const shortName = (folder: string) => folder.replace(/^\d+\s*/, '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean)[0] ?? '';
 /** For projects with the standard folders: G1_2026_DPR_LOGS_01. Tasks and entries share the sequence of their folder, which starts at 01. */
 export function folderSequence(project: { _id: Id; code: string }, folder: string): Sequence {
-  const names = folder.split('\\').map(shortName);
+  const names = showFolder(folder).split('\\').map(shortName);
   return { key: [String(project._id), 'FOLDER', ...names].join(':'), prefix: [project.code, ...names].join('_'), start: 1, digits: 2 };
 }
 
@@ -36,6 +37,13 @@ export async function nextSerial(key: string, session: ClientSession): Promise<n
   const counter = await Counter.findOneAndUpdate({ key }, { $inc: { lastSerial: 1 } }, { returnDocument: 'after', session }).orFail();
   return counter.lastSerial;
 }
+
+// --- Tasks and tokens: TASK-001 and TASK-001-T01 ---
+export const TASK_COUNTER = 'TASKS';
+export const tokenCounter = (taskId: unknown) => `TOKENS:${String(taskId)}`;
+export const nextTaskNo = async (session: ClientSession) => `TASK-${String(await nextSerial(TASK_COUNTER, session)).padStart(3, '0')}`;
+export const nextTokenNo = async (task: { _id: Id; taskNo?: string | null }, session: ClientSession) =>
+  tokenNumber(String(task.taskNo), await nextSerial(tokenCounter(task._id), session));
 
 /** Takes the next number and records it for ever. Must run in the same transaction that saves the item or task. */
 export async function issueNumber(actor: Actor, seq: Sequence, owner: { registerItemId: Id } | { taskId: Id }, session: ClientSession): Promise<string> {

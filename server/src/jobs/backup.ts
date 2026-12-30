@@ -2,12 +2,12 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { config, transmittalDir } from '../config.ts';
+import { config, transmittalDir, workImageDir } from '../config.ts';
 
 const run = promisify(execFile);
 const NAME = /^pims-\d{8}-\d{6}\.archive\.gz$/;
 
-/** Saves the whole database and the issued transmittal PDFs to the backup drive. */
+/** Saves the whole database the issued transmittal PDFs and the pictures of finished work to the backup drive. */
 export async function backup(now = new Date()): Promise<string> {
   if (!config.backupDir) throw new Error('BACKUP_DIR is not set.');
   await fs.mkdir(config.backupDir, { recursive: true });
@@ -24,9 +24,11 @@ export async function backup(now = new Date()): Promise<string> {
     await fs.rm(partial, { force: true });
     throw err;
   }
-  await fs.cp(transmittalDir(), path.join(config.backupDir, 'transmittals'), { recursive: true, force: false }).catch((err) => {
-    if (err.code !== 'ENOENT') throw err;
-  });
+  for (const dir of [transmittalDir(), workImageDir()]) {
+    await fs.cp(dir, path.join(config.backupDir, path.basename(dir)), { recursive: true, force: false }).catch((err) => {
+      if (err.code !== 'ENOENT') throw err;
+    });
+  }
   // Old backups are only removed after a new one has succeeded.
   const limit = now.getTime() - config.backupKeepDays * 86_400_000;
   for (const name of (await fs.readdir(config.backupDir)).filter((n) => NAME.test(n))) {

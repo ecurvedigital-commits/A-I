@@ -1,19 +1,18 @@
+import { shortTokenNo } from '@pims/shared';
 import { useState } from 'react';
 import { Button, List, ListItem, ListItemButton, ListItemText, TextField, Typography } from '@mui/material';
 import { useNavigate } from 'react-router';
 import { api } from '../api/client';
-import type { Entry, Inbox as InboxData, Item, ProjectRef, Task } from '../api/types';
+import type { Entry, Inbox as InboxData, Item, ProjectRef } from '../api/types';
 import { CreateInProject } from '../components/CreateInProject';
 import { Confirm, Empty, Loaded } from '../components/Feedback';
 import { label, showDate, showHours, showTime, today } from '../components/format';
 import { PageHead, Section } from '../components/Page';
 import { StatusChip } from '../components/StatusChip';
 import { DataTable, Num, TextLink } from '../components/Table';
-import { useAction, useApi, useIsAdmin } from '../hooks/data';
+import { useAction, useApi } from '../hooks/data';
 import { Amendments } from './DailyReport';
-import { TaskTable } from './MyWork';
 import { NewItem } from './Projects';
-import { TaskForm } from './Tasks';
 
 export function VerifyQueue() {
   return (
@@ -23,13 +22,9 @@ export function VerifyQueue() {
       ]} />}</Loaded></Section></>
   );
 }
-export function AllTasks() {
-  return <><PageHead title="Tasks" note="Tasks in all your projects, newest first."><CreateInProject text="Assign task">{(p, close) => <TaskForm projectId={p._id} onClose={close} />}</CreateInProject></PageHead><Section title="All tasks"><Loaded query={useApi<Task[]>('/tasks')}>{(rows) => <TaskTable tasks={rows} owner empty="There are no tasks yet." />}</Loaded></Section></>;
-}
 export function AllRegisters() {
-  const admin = useIsAdmin(); // others need the right in the project, so they start from the project page
   return (
-    <><PageHead title="Registers" note="Register entries in all your projects, newest first.">{admin && <CreateInProject text="New entry">{(p, close) => <NewItem project={p} onClose={close} />}</CreateInProject>}</PageHead>
+    <><PageHead title="Registers" note="Register entries in all your projects, newest first."><CreateInProject text="New entry" right="canCreateRegister">{(p, close) => <NewItem project={p} onClose={close} />}</CreateInProject></PageHead>
       <Section title="All entries"><Loaded query={useApi<Item[]>('/register-items')}>{(rows) => <DataTable rows={rows} rowKey={(i) => i._id} empty="There are no register entries yet." search={(i) => `${i.number} ${i.title} ${i.createdBy?.name}`} columns={[
         { head: 'Number', width: 190, cell: (i) => <TextLink to={`/items/${i._id}`}><Num>{i.number}</Num></TextLink> }, { head: 'Title', cell: (i) => i.title }, { head: 'Entered by', cell: (i) => i.createdBy?.name },
         { head: 'Rev.', width: 60, cell: (i) => i.revision?.revisionLabel }, { head: 'Entry', width: 120, cell: (i) => <StatusChip status={i.entryStatus} /> }, { head: 'Issue status', width: 170, cell: (i) => i.revision && <StatusChip status={i.revision.issueStatus} /> },
@@ -66,7 +61,7 @@ export function Inbox() {
     <Loaded query={useApi<InboxData>('/notifications')}>{(d) => (
       <><PageHead title="Inbox" note={d.unread ? `${d.unread} unread` : 'Everything is read.'}>{d.unread > 0 && <Button variant="outlined" onClick={() => all.mutate()}>Mark all as read</Button>}</PageHead>
         <Section title="Messages">{!d.items.length && <Empty>You have no messages.</Empty>}<List disablePadding>{d.items.map((n) => (
-          <ListItem key={n._id} divider disablePadding><ListItemButton onClick={() => { if (!n.readAt) read.mutate(n._id); if (n.link) go(n.link); }}><ListItemText primary={n.message} secondary={`${n.readAt ? '' : 'Unread, '}${showTime(n.createdAt)}`} slotProps={{ primary: { sx: { fontWeight: n.readAt ? 400 : 700 } } }} /></ListItemButton></ListItem>))}</List></Section></>
+          <ListItem key={n._id} divider disablePadding><ListItemButton onClick={() => { if (!n.readAt) read.mutate(n._id); if (n.link) go(n.link); }}><ListItemText primary={shortTokenNo(n.message)} secondary={`${n.readAt ? '' : 'Unread, '}${showTime(n.createdAt)}`} slotProps={{ primary: { sx: { fontWeight: n.readAt ? 400 : 700 } } }} /></ListItemButton></ListItem>))}</List></Section></>
     )}</Loaded>
   );
 }

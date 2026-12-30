@@ -11,13 +11,14 @@ import { ChangePassword, Login } from './pages/Login';
 import { AdminCodes, AdminMembers, AdminSettings, AdminUsers } from './pages/admin';
 import { Dashboard } from './pages/admin/Dashboard';
 import { DailyReport } from './pages/DailyReport';
-import { AllRegisters, AllTasks, Hurdles, Inbox, TeamReport, VerifyQueue } from './pages/Queues';
+import { AllRegisters, Hurdles, Inbox, TeamReport, VerifyQueue } from './pages/Queues';
 import { ItemDetail } from './pages/ItemDetail';
 import { MyWork } from './pages/MyWork';
 import { NewProject } from './pages/NewProject';
 import { ProjectDetail, Projects } from './pages/Projects';
 import { Reviews } from './pages/Reviews';
-import { TaskDetail } from './pages/Tasks';
+import { NewTask, TaskDetail, TaskList } from './pages/Tasks';
+import { TokensPage } from './pages/Tokens';
 import { TransmittalDetail, Transmittals } from './pages/Transmittals';
 import { Weekly } from './pages/Weekly';
 
@@ -43,8 +44,8 @@ export function App() {
 
   const { user } = me.data;
   const missing = <Empty>This page does not exist.</Empty>;
-  const details = <><Route path="/projects/:id" element={<ProjectDetail />} /><Route path="/items/:id" element={<ItemDetail />} /><Route path="/tasks/:id" element={<TaskDetail />} /><Route path="/reviews/:id" element={<ReviewPage />} /></>;
-  const overview = <><Route path="/projects/new" element={<NewProject />} /><Route path="/registers" element={<AllRegisters />} /><Route path="/tasks" element={<AllTasks />} /><Route path="/verify" element={<VerifyQueue />} /><Route path="/hurdles" element={<Hurdles />} />
+  const details = <><Route path="/projects/:id" element={<ProjectDetail />} /><Route path="/items/:id" element={<ItemDetail />} /><Route path="/tasks" element={<TaskList />} /><Route path="/tasks/:id" element={<TaskDetail />} /><Route path="/tokens" element={<TokensPage />} /><Route path="/reviews/:id" element={<ReviewPage />} /></>;
+  const overview = <><Route path="/projects/new" element={<NewProject />} /><Route path="/registers" element={<AllRegisters />} /><Route path="/tasks/new" element={<NewTask />} /><Route path="/verify" element={<VerifyQueue />} /><Route path="/hurdles" element={<Hurdles />} />
     <Route path="/team" element={<TeamReport />} /><Route path="/transmittals" element={<Transmittals />} /><Route path="/transmittals/:id" element={<TransmittalDetail />} /></>;
   if (user.role === 'ADMIN') {
     return (
@@ -59,16 +60,16 @@ export function App() {
       </Routes></Suspense></MainLayout>
     );
   }
-  const senior = user.role === 'SENIOR_ARCHITECT';
+  const architect = user.role === 'ARCHITECT';
   return (
     <MainLayout user={user}>
       <Suspense fallback={<CircularProgress aria-label="Loading" />}><Routes>
-        <Route path="/" element={<MyWork senior={senior} />} />
-        <Route path="/projects" element={<Projects senior={senior} />} />{details}
+        <Route path="/" element={<MyWork senior={architect} />} />
+        <Route path="/projects" element={<Projects senior={architect} />} />{details}
         <Route path="/daily-report" element={<DailyReport />} /><Route path="/weekly" element={<Weekly me={user.id} />} />
         <Route path="/reviews" element={<Reviews />} />
         <Route path="/inbox" element={<Inbox />} /><Route path="/password" element={<ChangePassword onDone={loggedIn} own />} />
-        {senior && overview}
+        {architect && overview}
         <Route path="*" element={missing} />
       </Routes></Suspense>
     </MainLayout>

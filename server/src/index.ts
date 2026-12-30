@@ -6,9 +6,18 @@ import { createApp } from './app.ts';
 import { checkConfig, config } from './config.ts';
 import { connectDb } from './db.ts';
 import { startJobs } from './jobs/index.ts';
+import { ensureLists } from './services/codes.ts';
+import { ensureColumns } from './services/columns.ts';
+import { needsMigration } from './services/migration.ts';
 
 checkConfig();
 await connectDb();
+if (await needsMigration()) {
+  console.error('The database is from an older version. Run "npm run migrate" once, then start the app again.');
+  process.exit(1);
+}
+await ensureColumns();
+await ensureLists();
 const app = createApp();
 const server = config.httpsPfx
   ? https.createServer({ pfx: readFileSync(config.httpsPfx), passphrase: config.httpsPfxPassword }, app)

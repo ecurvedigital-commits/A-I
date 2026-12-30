@@ -13,7 +13,7 @@ const schema = new Schema({
   hurdle: { type: String, default: '' },
   expectedCompletion: day,
   delayReason: { type: String, default: '' },
-  // How the Senior Architect handled the hurdle. The reported content above stays as it was.
+  // How the Architect handled the hurdle. The reported content above stays as it was.
   hurdleResponse: { type: String, default: '' },
   hurdleResolvedBy: ref('User', false),
   hurdleResolvedAt: { type: Date, default: null },

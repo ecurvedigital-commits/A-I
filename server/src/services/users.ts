@@ -19,7 +19,7 @@ export async function checkLogin(username: string, password: string) {
 
 export async function listUsers(actor: Actor) {
   requireAdmin(actor);
-  return User.find().sort('name').lean();
+  return User.find({ deletedAt: null }).sort('name').lean();
 }
 
 export async function createUser(actor: Actor | null, data: z.output<typeof createUserSchema>, mustChangePassword = true) {
@@ -40,7 +40,7 @@ export async function updateUser(actor: Actor, id: string, data: z.output<typeof
     throw badRequest('You cannot deactivate your own account or remove your own administrator role.');
   }
   return withTx(async (session) => {
-    const before = await User.findByIdAndUpdate(id, { $set: data }, { session }).lean();
+    const before = await User.findOneAndUpdate({ _id: id, deletedAt: null }, { $set: data }, { session }).lean();
     if (!before) throw notFound('User');
     await audit(actor, 'USER_UPDATED', 'User', id, { name: before.name, role: before.role, active: before.active }, data, session);
     return { ok: true };
@@ -50,7 +50,7 @@ export async function updateUser(actor: Actor, id: string, data: z.output<typeof
 async function storePassword(actor: Actor, id: string, password: string, mustChangePassword: boolean) {
   const passwordHash = await argon2.hash(password);
   await withTx(async (session) => {
-    const user = await User.findByIdAndUpdate(id, { $set: { passwordHash, mustChangePassword, passwordChangedAt: new Date() } }, { session });
+    const user = await User.findOneAndUpdate({ _id: id, deletedAt: null }, { $set: { passwordHash, mustChangePassword, passwordChangedAt: new Date() } }, { session });
     if (!user) throw notFound('User');
     await audit(actor, mustChangePassword ? 'PASSWORD_RESET' : 'PASSWORD_CHANGED', 'User', id, null, null, session);
   });

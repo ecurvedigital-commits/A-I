@@ -2,7 +2,7 @@ import type { ClientSession } from 'mongoose';
 import type { z } from 'zod';
 import { checkEntry, type amendEntrySchema, type createEntrySchema, type EntryForCheck, type updateEntrySchema } from '@pims/shared';
 import { DailyReport, RegisterItem, ReportAmendment, ReportEntry, Task } from '../models/index.ts';
-import { overseenProjectIds, projectAccess, requireTaskOwner, same, type Actor } from '../policies/permissions.ts';
+import { overseenProjectIds, projectAccess, requireTaskWorker, same, workerFilter, type Actor } from '../policies/permissions.ts';
 import { addDays, today } from '../utils/dates.ts';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.ts';
 import { withTx } from '../utils/tx.ts';
@@ -55,7 +55,7 @@ export async function addEntry(actor: Actor, date: string, data: z.output<typeof
   await checkReportDate(date);
   const task = await Task.findById(data.taskId).lean();
   if (!task) throw notFound('Task');
-  requireTaskOwner(actor, task);
+  requireTaskWorker(actor, task);
   await projectAccess(actor, task.projectId);
   if (task.status === 'COMPLETED') throw conflict('This task is completed.');
   if (data.registerItemId && !task.registerItemIds.some((i) => same(i, data.registerItemId))) throw badRequest('This item is not part of the chosen task.');
@@ -142,7 +142,7 @@ export async function submitReport(actor: Actor, date: string) {
 }
 async function notifyHurdle(actor: Actor, taskId: Id, session: ClientSession) {
   const task = await Task.findById(taskId).session(session).lean();
-  await notify(actor, [task?.createdBy], 'HURDLE', `${actor.name} reported a hurdle on "${task?.title}".`, '/hurdles', session);
+  await notify(actor, [task?.createdBy, task?.ownerId], 'HURDLE', `${actor.name} reported a hurdle on "${task?.title}".`, '/hurdles', session);
 }
 
 export async function amendEntry(actor: Actor, entryId: string, { changes, reason }: z.output<typeof amendEntrySchema>) {
@@ -182,7 +182,7 @@ export async function ensureReviewEntry(actor: Actor, taskId: Id, registerItemId
   }
 }
 
-// --- For the Senior Architect ---
+// --- For the Architect ---
 async function overseenEntries(actor: Actor, reportFilter: Record<string, unknown>, entryFilter: Record<string, unknown> = {}) {
   const taskIds = await Task.find({ projectId: { $in: await overseenProjectIds(actor) } }).distinct('_id');
   const reports = await DailyReport.find({ ...reportFilter, status: 'SUBMITTED' }).populate('userId', 'name').lean();
@@ -192,7 +192,7 @@ async function overseenEntries(actor: Actor, reportFilter: Record<string, unknow
   const byId = new Map(reports.map((r) => [String(r._id), r]));
   return (await applyAmendments(entries)).map((e) => ({ ...e, date: byId.get(String(e.reportId))!.date, user: byId.get(String(e.reportId))!.userId as unknown as { _id: Id; name: string } }));
 }
-/** Submitted reports of one day, limited to projects this Senior Architect belongs to. */
+/** Submitted reports of one day, limited to projects this Architect belongs to. */
 export async function teamReport(actor: Actor, date: string) {
   return (await overseenEntries(actor, { date })).sort((a, b) => a.user.name.localeCompare(b.user.name));
 }
@@ -219,7 +219,7 @@ export async function resolveHurdle(actor: Actor, entryId: string, response: str
 }
 
 export async function reportableTasks(actor: Actor) {
-  const tasks = await Task.find({ ownerId: actor.id, status: { $ne: 'COMPLETED' } }).select('number title deadline status registerItemIds projectId').populate('projectId', 'code name').sort('deadline createdAt').lean();
+  const tasks = await Task.find({ ...workerFilter(actor.id), status: { $ne: 'COMPLETED' } }).select('number title deadline status registerItemIds projectId').populate('projectId', 'code name').sort('deadline createdAt').lean();
   const items = await RegisterItem.find({ _id: { $in: tasks.flatMap((t) => t.registerItemIds) }, entryStatus: { $ne: 'CANCELLED' } }).select('number title').lean();
   const byId = new Map(items.map((i) => [String(i._id), i]));
   return tasks.map((t) => ({ ...t, registerItemIds: undefined, items: t.registerItemIds.map((i) => byId.get(String(i))).filter(Boolean) }));

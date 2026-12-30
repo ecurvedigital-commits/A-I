@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import { ENTRY_TRANSITIONS, ISSUE_TRANSITIONS, type createItemSchema, type fileRefSchema, type updateItemSchema } from '@pims/shared';
 import { Code, FileRef, IssuedNumber, Project, ProjectMember, RegisterItem, Review, Revision, Task } from '../models/index.ts';
 import {
-  isAdmin, isDesignAuthor, isItemWorker, itemAccess, openProjectAccess, overseenProjectIds, projectAccess, requireFlag, requireNotDesignAuthor, requireVerifier,
+  isAdmin, isDesignAuthor, isItemWorker, isTaskWorker, itemAccess, openProjectAccess, overseenProjectIds, projectAccess, requireFlag, requireNotDesignAuthor, requireVerifier,
   same, visibleItems, type Actor,
 } from '../policies/permissions.ts';
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors.ts';
@@ -74,7 +74,7 @@ export async function getItem(actor: Actor, id: string) {
   const { saveFolderPattern } = await getSettings();
   const subfolder = item.folder || saveFolderPattern.replaceAll('{DOMAIN}', item.domainCode).replaceAll('{CLASS}', item.classCode);
   const files = await FileRef.find({ registerItemId: id, purpose: 'WORKING' }).sort('path').lean();
-  const allTasks = await Task.find({ registerItemIds: id }).select('title status ownerId deadline workType').populate('ownerId', 'name').lean();
+  const allTasks = await Task.find({ registerItemIds: id }).select('title status ownerId draftsmanIds deadline workType').populate('ownerId', 'name').lean();
   const populated = await RegisterItem.findById(id).populate('createdBy verifiedBy', 'name').lean();
   return {
     ...populated,
@@ -86,7 +86,7 @@ export async function getItem(actor: Actor, id: string) {
       nameMatches: path.win32.basename(f.path).toUpperCase().startsWith(item.number),
     }))),
     numbers: await IssuedNumber.find({ registerItemId: id }).sort('createdAt').lean(),
-    tasks: access.oversight ? allTasks : allTasks.filter((t) => same((t.ownerId as unknown as { _id: Id })?._id, actor.id)),
+    tasks: access.oversight ? allTasks : allTasks.filter((t) => isTaskWorker(actor, { ...t, ownerId: (t.ownerId as unknown as { _id: Id })?._id })),
     reviews: await Review.find({ registerItemId: id }).populate('submittedBy reviewerId', 'name').sort('-createdAt').lean(),
     can: {
       remove: canDeleteItem(actor, item),
@@ -111,7 +111,7 @@ export async function createItem(actor: Actor, data: z.output<typeof createItemS
     await Revision.create([{ registerItemId: _id, sequence: 0, revisionLabel: `${revisionPrefix}0`, createdBy: actor.id }], { session });
     if (data.taskId) {
       const linked = await Task.updateOne(
-        { _id: data.taskId, projectId, status: { $ne: 'COMPLETED' }, ...(isAdmin(actor) ? {} : { $or: [{ ownerId: actor.id }, { createdBy: actor.id }] }) },
+        { _id: data.taskId, projectId, status: { $ne: 'COMPLETED' }, ...(isAdmin(actor) ? {} : { $or: [{ ownerId: actor.id }, { draftsmanIds: actor.id }, { createdBy: actor.id }] }) },
         { $addToSet: { registerItemIds: _id } }, { session },
       );
       if (!linked.matchedCount) throw badRequest('Choose an open task of yours in this project.');

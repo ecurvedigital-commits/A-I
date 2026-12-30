@@ -1,5 +1,5 @@
 import { DailyReport, ProjectMember, ReportEntry, Task, User } from '../models/index.ts';
-import { isAdmin, overseenProjectIds, same, type Actor } from '../policies/permissions.ts';
+import { isAdmin, overseenProjectIds, same, workerFilter, type Actor } from '../policies/permissions.ts';
 import { addDays, mondayOf, today } from '../utils/dates.ts';
 import { forbidden, notFound } from '../utils/errors.ts';
 import { applyAmendments } from './reports.ts';
@@ -8,9 +8,9 @@ type Section = 'completed' | 'ongoing' | 'pending' | 'overdue';
 
 /** Weekly report of one person, built only from assigned tasks and submitted daily reports. */
 export async function weekly(actor: Actor, anyDate: string, userId: string) {
-  const taskFilter: Record<string, unknown> = { ownerId: userId };
+  const taskFilter: Record<string, unknown> = {};
   if (!same(userId, actor.id)) {
-    const projectIds = await overseenProjectIds(actor); // rejects juniors and draftsmen
+    const projectIds = await overseenProjectIds(actor); // rejects draftsmen
     if (!isAdmin(actor) && !(await ProjectMember.exists({ userId, projectId: { $in: projectIds } }))) throw forbidden();
     taskFilter.projectId = { $in: projectIds };
   }
@@ -25,6 +25,9 @@ export async function weekly(actor: Actor, anyDate: string, userId: string) {
 
   const reports = await DailyReport.find({ userId, date: { $gte: from, $lte: to }, status: 'SUBMITTED' }).lean();
   const dates = new Map(reports.map((r) => [String(r._id), r.date]));
+  // Also the tasks they reported on before somebody else took over, so no hours get lost.
+  const reportedOn = await ReportEntry.find({ reportId: { $in: reports.map((r) => r._id) } }).distinct('taskId');
+  taskFilter.$or = [...workerFilter(userId).$or, { _id: { $in: reportedOn } }];
   const tasks = await Task.find(taskFilter).populate('projectId', 'code name').populate('createdBy', 'name').sort('deadline createdAt').lean();
   const raw = await ReportEntry.find({ reportId: { $in: reports.map((r) => r._id) }, taskId: { $in: tasks.map((t) => t._id) } }).populate('registerItemId', 'number title').lean();
   const entries = await applyAmendments(raw);
@@ -53,7 +56,7 @@ export async function weekly(actor: Actor, anyDate: string, userId: string) {
 /** People whose weekly report this person may open. */
 export async function weeklyPeople(actor: Actor) {
   if (isAdmin(actor)) return User.find().select('name').sort('name').lean();
-  if (actor.role !== 'SENIOR_ARCHITECT') return [{ _id: actor.id, name: actor.name }];
+  if (actor.role !== 'ARCHITECT') return [{ _id: actor.id, name: actor.name }];
   const ids = await ProjectMember.find({ projectId: { $in: await overseenProjectIds(actor) } }).distinct('userId');
   return User.find({ _id: { $in: [...ids, actor.id] } }).select('name').sort('name').lean();
 }

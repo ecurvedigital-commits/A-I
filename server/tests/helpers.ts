@@ -8,6 +8,8 @@ import type { MemberFlag, Role } from '@pims/shared';
 import { createApp } from '../src/app.ts';
 import { connectDb } from '../src/db.ts';
 import { Code, Project, ProjectMember, Revision, User } from '../src/models/index.ts';
+import { ensureLists } from '../src/services/codes.ts';
+import { ensureColumns } from '../src/services/columns.ts';
 import { samplePdf } from '../src/utils/samplePdf.ts';
 
 export const PASSWORD = 'Test-password-1';
@@ -21,6 +23,8 @@ export async function start() {
   passwordHash = await argon2.hash(PASSWORD);
   app = createApp();
   fs.mkdirSync(projectDir, { recursive: true });
+  await ensureColumns();
+  await ensureLists();
   await Code.create([{ type: 'DOMAIN', code: 'B01', label: 'B' }, { type: 'DISCIPLINE', code: 'AR', label: 'A' }, { type: 'DISCIPLINE', code: 'ST', label: 'S' }]);
 }
 export async function stop() {
@@ -35,8 +39,10 @@ export interface Client {
   send: (method: 'get' | 'post' | 'put' | 'delete', url: string, body?: object, status?: number) => Promise<any>;
   agent: ReturnType<typeof request.agent>;
 }
+const roles = new Map<string, Role>();
 export async function login(username: string, role: Role): Promise<Client> {
   const user = await User.create({ username, name: username, role, passwordHash, mustChangePassword: false });
+  roles.set(String(user._id), role);
   const agent = request.agent(app);
   const res = await agent.post('/api/auth/login').send({ username, password: PASSWORD });
   expect(res.status).toBe(200);
@@ -60,8 +66,10 @@ export async function makeProject(members: [Client, MemberFlag[]][], code = 'P00
 export const ALL: MemberFlag[] = ['canCreateRegister', 'canReview', 'isLead', 'canApproveIssue', 'canIssue'];
 export const writePdf = (name: string, note = '') => fs.writeFileSync(path.join(projectDir, name), samplePdf('P001', 'Test', note));
 
-export async function makeTask(assigner: Client, projectId: string, ownerId: string, extra: object = {}): Promise<string> {
-  return (await assigner.send('post', '/tasks', { projectId, ownerId, title: 'Task', workType: 'DRAWING', deadline: null, ...extra }, 201))._id;
+/** Gives work to a person. A draftsman gets it under the Architect who assigns it. */
+export async function makeTask(assigner: Client, projectId: string, person: string, extra: object = {}): Promise<string> {
+  const people = roles.get(person) === 'DRAFTSMAN' ? { ownerId: assigner.id, draftsmanIds: [person] } : { ownerId: person };
+  return (await assigner.send('post', '/tasks', { projectId, ...people, title: 'Task', workType: 'DRAWING', deadline: null, ...extra }, 201))._id;
 }
 export async function makeItem(c: Client, projectId: string, taskId: string | null = null) {
   const item = await c.send('post', '/register-items', { projectId, itemType: 'DRAWING', domainCode: 'B01', classCode: 'AR', title: 'Plan', taskId }, 201);

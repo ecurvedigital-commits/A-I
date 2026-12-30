@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { z } from 'zod';
-import { createItemSchema, ITEM_TYPES, PROJECT_STATUSES, updateItemSchema, updateProjectSchema } from '@pims/shared';
+import { createItemSchema, ITEM_TYPES, PROJECT_STATUSES, isLogs, showFolder, updateItemSchema, updateProjectSchema } from '@pims/shared';
 import { api } from '../api/client';
 import type { Item, ItemDetail, Project, Task } from '../api/types';
 import { Confirm, Empty, Loaded } from '../components/Feedback';
@@ -17,7 +17,6 @@ import { StatusChip, TaskChips } from '../components/StatusChip';
 import { DataTable, Num, TextLink } from '../components/Table';
 import { useAction, useApi, useDelete, useCodes, useFolders, useIsAdmin, useMe, useMembers } from '../hooks/data';
 import { TaskTable } from './MyWork';
-import { TaskForm } from './Tasks';
 
 const PdfViewer = lazy(() => import('../components/PdfViewer').then((m) => ({ default: m.PdfViewer })));
 
@@ -124,49 +123,45 @@ export function EditItem({ item, onClose }: { item: ItemDetail; onClose: () => v
   );
 }
 
+const newTaskLink = (projectId: string, folder?: string) => `/tasks/new?${new URLSearchParams({ project: projectId, ...(folder ? { folder } : {}) })}`;
 function ProjectTasks({ project, folder }: { project: Project; folder?: string }) {
   const role = useMe().data?.user.role;
-  const manager = role === 'ADMIN' || role === 'SENIOR_ARCHITECT';
-  const [creating, setCreating] = useState(false);
+  const manager = role === 'ADMIN' || role === 'ARCHITECT';
   return (
-    <Section title={project.oversight ? 'Tasks' : 'My tasks'} action={manager && project.status === 'ACTIVE' && <Button variant="contained" onClick={() => setCreating(true)}>Assign task</Button>}>
+    <Section title={project.oversight ? 'Tasks' : 'My tasks'} action={manager && project.status === 'ACTIVE' && <Button component={Link} to={newTaskLink(project._id, folder)} variant="contained">Create task</Button>}>
       <Loaded query={useApi<Task[]>(`/tasks?projectId=${project._id}`)}>{(rows) => <TaskTable tasks={folder ? rows.filter((t) => t.folder === folder) : rows} owner={project.oversight} empty="There are no tasks yet." />}</Loaded>
-      {creating && <TaskForm projectId={project._id} folder={folder} onClose={() => setCreating(false)} />}
     </Section>
   );
 }
-/** The LOGS folder of DPR or WORKING: every task and entry in all folders of that part, newest first. Nothing is stored twice. */
+/** The LOGS folder of DPR or GFC: every task and entry in all folders of that part, newest first. Nothing is stored twice. */
 function WorkLog({ project, folder }: { project: Project; folder: string }) {
   const part = folder.split('\\')[0];
-  const [creating, setCreating] = useState<'task' | 'entry' | null>(null);
+  const [creating, setCreating] = useState(false);
   const role = useMe().data?.user.role;
-  const manager = role === 'ADMIN' || role === 'SENIOR_ARCHITECT';
+  const manager = role === 'ADMIN' || role === 'ARCHITECT';
   const active = project.status === 'ACTIVE';
   const tasks = useApi<Task[]>(`/tasks?projectId=${project._id}`);
   const items = useApi<Item[]>(`/register-items?projectId=${project._id}`);
   const inPart = (row: { folder?: string }) => !!row.folder?.startsWith(`${part}\\`);
-  const close = () => setCreating(null);
   return (
-    <Section title={project.oversight ? `Log of ${part}` : `My log of ${part}`} action={active && <>
-      {manager && <Button variant="contained" onClick={() => setCreating('task')}>Assign task</Button>}
-      {project.myFlags.canCreateRegister && <Button variant="contained" onClick={() => setCreating('entry')}>New entry</Button>}</>}>
+    <Section title={project.oversight ? `Log of ${showFolder(part)}` : `My log of ${showFolder(part)}`} action={active && <>
+      {manager && <Button component={Link} to={newTaskLink(project._id)} variant="contained">Create task</Button>}
+      {project.myFlags.canCreateRegister && <Button variant="contained" onClick={() => setCreating(true)}>New entry</Button>}</>}>
       <Loaded query={tasks}>{(allTasks) => <Loaded query={items}>{(allItems) => {
         const rows = [
           ...allTasks.filter(inPart).map((t) => ({ id: t._id, kind: 'Task', link: `/tasks/${t._id}`, number: t.number, title: t.title, folder: t.folder!, person: t.ownerId.name, at: t.createdAt, status: <TaskChips task={t} /> })),
           ...allItems.filter(inPart).map((i) => ({ id: i._id, kind: 'Register entry', link: `/items/${i._id}`, number: i.number, title: i.title, folder: i.folder!, person: i.createdBy?.name ?? '–', at: i.createdAt, status: <><StatusChip status={i.entryStatus} /> {i.revision && <StatusChip status={i.revision.issueStatus} />}</> })),
         ].sort((a, b) => b.at.localeCompare(a.at));
-        return <DataTable rows={rows} rowKey={(r) => r.id} empty={`There are no tasks or entries in ${part} yet.`} search={(r) => `${r.number} ${r.title} ${r.folder} ${r.person} ${r.kind}`} columns={[
+        return <DataTable rows={rows} rowKey={(r) => r.id} empty={`There are no tasks or entries in ${showFolder(part)} yet.`} search={(r) => `${r.number} ${r.title} ${r.folder} ${r.person} ${r.kind}`} columns={[
           { head: 'Added', width: 140, cell: (r) => showTime(r.at) }, { head: 'Number', width: 250, cell: (r) => <TextLink to={r.link}><Num>{r.number ?? 'Open'}</Num></TextLink> },
           { head: 'Kind', width: 130, cell: (r) => r.kind }, { head: 'Title', cell: (r) => r.title }, { head: 'Folder', cell: (r) => r.folder.slice(part.length + 1) },
           { head: 'Person', cell: (r) => r.person }, { head: 'Status', width: 230, cell: (r) => r.status },
         ]} />;
       }}</Loaded>}</Loaded>
-      {creating === 'task' && <TaskForm projectId={project._id} folder={folder} onClose={close} />}
-      {creating === 'entry' && <NewItem project={project} folder={folder} onClose={close} />}
+      {creating && <NewItem project={project} folder={part} onClose={() => setCreating(false)} />}
     </Section>
   );
 }
-const isLogs = (folder: string) => /^\d+\s*LOGS?$/i.test(folder.split('\\')[1] ?? '');
 function ProjectFiles({ project }: { project: Project }) {
   const [file, setFile] = useState('');
   const [page, setPage] = useState(1);
@@ -181,7 +176,7 @@ function ProjectFiles({ project }: { project: Project }) {
         <DialogContent>{file && <PdfViewer url={`/api/files/preview?projectId=${project._id}&path=${encodeURIComponent(file)}`} page={page} onPage={setPage} />}</DialogContent></Dialog>
     </Section>
     {work && isLogs(work) && <WorkLog key={`l${work}`} project={project} folder={work} />}
-    {work && !isLogs(work) && <><Typography variant="h2" sx={{ mb: 1.5 }}>Work in {work}</Typography><ProjectTasks key={`t${work}`} project={project} folder={work} /><Register key={`r${work}`} project={project} folder={work} /></>}
+    {work && !isLogs(work) && <><Typography variant="h2" sx={{ mb: 1.5 }}>Work in {showFolder(work)}</Typography><ProjectTasks key={`t${work}`} project={project} folder={work} /><Register key={`r${work}`} project={project} folder={work} /></>}
     </>
   );
 }

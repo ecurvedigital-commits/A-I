@@ -3,12 +3,12 @@ import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { rootDir } from './config.ts';
-import { codeRoutes, memberRoutes, dashboardRoutes, projectRoutes, publicSettings, settingRoutes, userRoutes } from './routes/admin.ts';
+import { codeRoutes, columnRoutes, memberRoutes, dashboardRoutes, projectRoutes, publicSettings, settingRoutes, userRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
 import { fileRoutes, itemRoutes, revisionRoutes } from './routes/registers.ts';
 import { requireCsrf, requireLogin, requireOwnPassword, sessionMiddleware } from './routes/session.ts';
 import { transmittalRoutes } from './routes/transmittals.ts';
-import { annotationRoutes, myWorkRoutes, notificationRoutes, reportRoutes, reviewRoutes, taskRoutes, weeklyRoutes } from './routes/work.ts';
+import { annotationRoutes, myWorkRoutes, notificationRoutes, reportRoutes, reviewRoutes, taskRoutes, tokenRoutes, weeklyRoutes } from './routes/work.ts';
 import { AppError } from './utils/errors.ts';
 
 export function createApp() {
@@ -33,6 +33,7 @@ export function createApp() {
   api.use(requireLogin, requireCsrf, requireOwnPassword);
   api.use('/users', userRoutes);
   api.use('/codes', codeRoutes);
+  api.use('/token-columns', columnRoutes);
   api.use('/settings', settingRoutes);
   api.use('/app-info', publicSettings);
   api.use('/projects', projectRoutes);
@@ -42,6 +43,7 @@ export function createApp() {
   api.use('/revisions', revisionRoutes);
   api.use('/files', fileRoutes);
   api.use('/tasks', taskRoutes);
+  api.use('/tokens', tokenRoutes);
   api.use('/my-work', myWorkRoutes);
   api.use('/reports', reportRoutes);
   api.use('/reviews', reviewRoutes);

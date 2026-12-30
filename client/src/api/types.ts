@@ -1,4 +1,4 @@
-import type { EntryStatus, IssueStatus, MemberFlags, Outcome, ProjectCategory, Role, Shape, TaskStatus, TransmittalStatus } from '@pims/shared';
+import type { ColumnKind, EntryStatus, IssueStatus, MemberFlags, Outcome, ProjectCategory, Role, Shape, TaskPriority, TaskStatus, TokenStatus, TransmittalStatus } from '@pims/shared';
 
 export interface Named { _id: string; name: string }
 export interface User extends Named { username: string; role: Role; active: boolean }
@@ -10,7 +10,9 @@ export interface Project extends ProjectRef {
   metadata?: { clientName?: string; location?: string; description?: string }; myFlags: MemberFlags; oversight: boolean;
 }
 export interface Member { userId: string; name: string; role: Role; active: boolean; flags: MemberFlags }
-export interface Code { _id: string; type: 'DOMAIN' | 'DISCIPLINE' | 'DELIVERABLE'; code: string; label: string; active: boolean }
+/** A column of the token sheet. Own columns of the administrator are not "builtIn". */
+export interface TokenColumn { _id: string; key: string; name: string; kind: ColumnKind | 'FIXED'; list: string; builtIn: boolean; active: boolean; /** Only administrators get this. */ hiddenFor?: string[] }
+export interface Code { _id: string; type: string; code: string; label: string; active: boolean }
 export interface Revision { _id: string; revisionLabel: string; issueStatus: IssueStatus; rciCount: number; createdAt: string }
 export interface ItemRef { _id: string; number: string; title: string; entryStatus?: EntryStatus }
 export interface Item extends ItemRef {
@@ -26,14 +28,25 @@ export interface ReviewRow {
 export interface ItemDetail extends Omit<Item, 'revision'> {
   project: ProjectRef; saveFolder: string; revisions: Revision[]; files: FileLink[]; verifiedBy?: Named;
   numbers: { _id: string; number: string; status: string; createdAt: string }[];
-  tasks: { _id: string; title: string; status: TaskStatus; ownerId: Named }[]; reviews: ReviewRow[];
+  tasks: { _id: string; title: string; status: TaskStatus; ownerId: Named; draftsmanIds?: string[] }[]; reviews: ReviewRow[];
   can: { remove: boolean; resubmit: boolean; work: boolean; verify: boolean; approve: boolean };
 }
+export interface Progress { approved: number; total: number }
 export interface Task {
-  _id: string; number?: string; folder?: string; title: string; scope: string; workType: string; expectedDeliverable: string; deadline: string | null; status: TaskStatus; statusReason: string;
+  _id: string; taskNo?: string; priority?: TaskPriority; draftsmanIds?: Named[]; progress: Progress; number?: string; folder?: string; title: string; scope: string; workType: string; expectedDeliverable: string; deadline: string | null; status: TaskStatus; statusReason: string;
   ownerId: Named; createdBy: Named; createdAt: string; projectId: ProjectRef; registerItemIds: ItemRef[]; blocked: boolean; overdue: boolean; latestForecast: string | null; delayReason: string;
 }
-export interface TaskDetail extends Task { can: { own: boolean; decide: boolean; remove: boolean } }
+export interface TaskDetail extends Task { tokens: Token[]; can: { own: boolean; decide: boolean; edit: boolean; remove: boolean; addToken: boolean; assignTokens: boolean } }
+export interface TokenBase { _id: string; tokenNo: string; title: string; description: string; tokenType?: string; priority?: string; domainCode?: string; disciplineCode?: string; deliverableCode?: string; custom?: Record<string, string>; workNote?: string; images?: { _id: string; name: string }[]; dueDate: string | null; status: TokenStatus; reworkComment: string; /** Created by the person who looks at it. */ own?: boolean; overdue: boolean; createdAt: string }
+/** Who approved a token or, before that, who can. */
+export interface Approval { approvedBy: Named | null; approvedAt: string | null; approvers: string[] }
+export interface Token extends TokenBase, Approval { assignedTo: Named; createdBy: Named; can: { start: boolean; submit: boolean; decide: boolean; complete: boolean; edit: boolean; remove: boolean } }
+/** A token of a task in the task list. */
+export interface ListedToken extends Pick<TokenBase, '_id' | 'tokenNo' | 'title' | 'status' | 'overdue'>, Approval { assignedTo: Named | null }
+export interface ListedTask extends Task { tokens: ListedToken[] }
+/** A token in the list for Architects and administrators. */
+export interface ProjectToken extends TokenBase { assignedTo: Named | null; taskId: MyToken['taskId']; can: Token['can'] }
+export interface MyToken extends TokenBase, Approval { taskId: { _id: string; taskNo: string; title: string; projectId: ProjectRef }; can: { start: boolean; submit: boolean; complete: boolean; edit: boolean } }
 export interface EntryFields { hours: number; description: string; outcome: Outcome; hurdle: string; expectedCompletion: string | null; delayReason: string }
 export interface Amendment { _id: string; oldValue: Partial<EntryFields> | null; newValue: Partial<EntryFields>; reason: string; by: Named; createdAt: string }
 export interface Entry extends EntryFields {
@@ -52,7 +65,7 @@ export interface MyWork {
   registers: Item[]; today: { date: string; status: 'NOT_STARTED' | 'DRAFT' | 'SUBMITTED' }; toVerify: number; hurdles: number;
 }
 export interface Inbox { unread: number; items: { _id: string; type: string; message: string; link: string; readAt: string | null; createdAt: string }[] }
-export type WeeklyTask = Omit<Task, 'overdue' | 'registerItemIds'> & { hours: number; entries: (Omit<Entry, 'taskId'> & { date: string })[] };
+export type WeeklyTask = Omit<Task, 'overdue' | 'registerItemIds' | 'progress'> & { hours: number; entries: (Omit<Entry, 'taskId'> & { date: string })[] };
 export interface Weekly { from: string; to: string; user: Named; totalHours: number; daysReported: number; sections: Record<'completed' | 'ongoing' | 'pending' | 'overdue', WeeklyTask[]> }
 export interface Transmittal {
   _id: string; number?: string; projectId: ProjectRef; recipient: string; purpose: string; status: TransmittalStatus; createdBy: Named; approvedBy?: Named; createdAt: string;

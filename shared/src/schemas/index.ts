@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  CODE_TYPES, ISSUE_MODES, ITEM_TYPES, MEMBER_FLAGS, OUTCOMES, PROJECT_CATEGORIES, PROJECT_STATUSES, ROLES, SERIAL_SCOPES, SHAPES, WORK_TYPES,
+  COLUMN_KINDS, ISSUE_MODES, ITEM_TYPES, MEMBER_FLAGS, OUTCOMES, PROJECT_CATEGORIES, PROJECT_STATUSES, ROLES, SERIAL_SCOPES, SHAPES, TASK_PRIORITIES, WORK_TYPES,
   type ProjectCategory,
 } from '../enums';
 
@@ -34,6 +34,11 @@ export const resetPasswordSchema = z.object({ password });
 const metadata = z.object({ clientName: optionalText(200), location: optionalText(200), description: optionalText() });
 /** One folder name: no path signs, and nothing that Windows would refuse or change. */
 const folderName = (label: string, max: number) => text(label, max).regex(/^[^\\/:*?"<>|\x00-\x1f]*[^\\/:*?"<>|\x00-\x1f. ]$/, 'Do not use \\ / : * ? " < > | or a dot at the end');
+/** Older projects have a folder "02 WORKING". That part is now called GFC; the folder on the server keeps its name. */
+export const showFolder = (folder: string) => folder.replace(/^(\d+\s*)WORKING(?=\\|$)/i, '$1GFC');
+/** The LOGS folder only shows the work of the other folders, so nothing is created in it. */
+export const isLogs = (folder: string) => /^\d+\s*LOGS?$/i.test(folder.split('\\')[1] ?? '');
+export const isGfc = (folder: string) => /^\d+\s*GFC(\\|$)/i.test(showFolder(folder));
 /** A new project: the folders are made on the file server as category \ year \ "72 Name". */
 export const createProjectSchema = z.object({
   category: z.enum(PROJECT_CATEGORIES), year: z.number().int().min(2000).max(2100),
@@ -50,8 +55,15 @@ export const memberSchema = z.object({
   userId: objectId,
   flags: z.object(Object.fromEntries(MEMBER_FLAGS.map((f) => [f, z.boolean().default(false)])) as Record<(typeof MEMBER_FLAGS)[number], z.ZodDefault<z.ZodBoolean>>),
 });
-export const codeSchema = z.object({ type: z.enum(CODE_TYPES), code, label: text('Label', 100), active: z.boolean().default(true) });
+export const codeSchema = z.object({ type: text('List', 40), code: z.union([code, z.literal('')]).default(''), label: text('Label', 100), active: z.boolean().default(true) });
 export const updateCodeSchema = z.object({ label: text('Label', 100), active: z.boolean() });
+
+/** Columns of the token sheet. */
+export const columnSchema = z.object({ name: text('Column name', 40), kind: z.enum(COLUMN_KINDS) });
+export const updateColumnSchema = z.object({ name: text('Column name', 40), active: z.boolean(), /** People who do not see the column. */ hiddenFor: z.array(objectId).max(1000).optional() });
+export const columnOrderSchema = z.object({ ids: z.array(objectId).min(1).max(100) });
+/** What the draftsman did for an approved token. */
+export const workNoteSchema = z.object({ note: z.string().trim().max(5000) });
 
 // --- Settings (everything the client has not decided yet) ---
 export const settingsSchema = z.object({
@@ -77,7 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // The studio's own standard, spelled as on its file server. {BUILDING} is the building name of the project.
   folderTemplate: [
     ...['01 LOGS', '02 DOCUMENTS', '03 PRESENTATION', '04 ESTIMATE', '05 SITE PLAN AND MISCELLANOUS', '06 {BUILDING}', '07 ISSUED DRAWINGS'].map((f) => `01 DPR\\${f}`),
-    ...['01 LOGS', '02 DOCUMENTS', '03 QUANTITY ANALYSIS', '04 SITE PLAN AND MISCELLANOUS', '05 {BUILDING}', '06 ISSUED DRAWINGS', '07 3D WORK', '08 PRESENTATION'].map((f) => `02 WORKING\\${f}`),
+    ...['01 LOGS', '02 DOCUMENTS', '03 QUANTITY ANALYSIS', '04 SITE PLAN AND MISCELLANOUS', '05 {BUILDING}', '06 ISSUED DRAWINGS', '07 3D WORK', '08 PRESENTATION'].map((f) => `02 GFC\\${f}`),
   ],
   saveFolderPattern: '', transmittalFormat: 'TR-{YYYY}-{NNNN}',
 };
@@ -99,9 +111,33 @@ export const fileRefSchema = z.object({ path: relativePath, sheetId: optionalTex
 const taskFields = {
   title: text('Title'), scope: optionalText(), workType: z.enum(WORK_TYPES), expectedDeliverable: optionalText(300),
   deadline: optionalDate, registerItemIds: z.array(objectId).max(200).default([]),
+  priority: z.enum(TASK_PRIORITIES).default('MEDIUM'),
 };
-export const createTaskSchema = z.object({ projectId: objectId, ownerId: objectId, folder: optionalText(300), ...taskFields });
-export const updateTaskSchema = z.object(taskFields);
+/** The token number is not here: the server gives it. */
+export const tokenSchema = z.object({ title: text('Token title', 1000), description: optionalText(), assignedTo: objectId, dueDate: optionalDate });
+/** A token added to an existing task. With "submit" the work is already done, and it goes straight to approval. */
+export const addTokenSchema = tokenSchema.extend({ submit: z.boolean().default(false) });
+/** Values of the columns that the administrator added, by the key of the column. */
+const ownValues = z.record(z.string().max(40), z.string().trim().max(1000)).optional();
+/** The token sheet: each row becomes a token of a task. The title is the description of the task. Without "assignedTo" it is the person's own work. */
+export const tokenSheetSchema = z.object({
+  rows: z.array(z.object({
+    taskId: objectId, tokenType: optionalText(20), title: optionalText(1000), dueDate: optionalDate, priority: optionalText(20), custom: ownValues,
+    domainCode: optionalText(20), disciplineCode: optionalText(20), deliverableCode: optionalText(20), assignedTo: objectId.optional(),
+  })).min(1, 'Fill in at least one row').max(50),
+});
+const emptyIsNull = z.literal('').transform(() => null);
+/** Changes to existing tokens. Fields that are left out stay as they are. */
+export const editTokensSchema = z.object({
+  rows: z.array(z.object({
+    id: objectId, title: text('Description', 1000).optional(), description: z.string().trim().max(2000).optional(), assignedTo: objectId.optional(),
+    dueDate: z.union([dateOnly, emptyIsNull, z.null()]).optional(), tokenType: z.string().trim().max(20).optional(), priority: z.string().trim().max(20).optional(),
+    domainCode: z.string().trim().max(20).optional(), disciplineCode: z.string().trim().max(20).optional(), deliverableCode: z.string().trim().max(20).optional(), custom: ownValues,
+  })).min(1).max(200).refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length, 'Each token can be listed once'),
+});
+export const createTaskSchema = z.object({ projectId: objectId, ownerId: objectId, folder: optionalText(300), ...taskFields, draftsmanIds: z.array(objectId).max(50).default([]), tokens: z.array(tokenSchema).max(50).default([]) });
+/** People that are left out stay as they are. */
+export const updateTaskSchema = z.object({ ...taskFields, priority: z.enum(TASK_PRIORITIES).optional(), ownerId: objectId.optional(), draftsmanIds: z.array(objectId).max(50).optional() });
 export const linkItemSchema = z.object({ registerItemId: objectId });
 
 // --- Daily report ---

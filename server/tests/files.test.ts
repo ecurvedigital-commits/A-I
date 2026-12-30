@@ -8,7 +8,7 @@ let senior: Client, admin: Client, projectId: string;
 const root = path.dirname(projectDir);
 beforeAll(async () => {
   await start();
-  [senior, admin] = [await login('senior', 'SENIOR_ARCHITECT'), await login('admin', 'ADMIN')];
+  [senior, admin] = [await login('senior', 'ARCHITECT'), await login('admin', 'ADMIN')];
   projectId = await makeProject([[senior, ALL]]);
   fs.mkdirSync(path.join(root, 'P001-secret'));
   fs.writeFileSync(path.join(root, 'P001-secret', 'x.pdf'), '%PDF-1.4');
@@ -57,7 +57,7 @@ describe('project folder rules', () => {
 const dirs = (...parts: string[]) => fs.readdirSync(path.join(root, ...parts)).sort();
 const auditorium = { category: 'GOVERNMENT', year: 2026, serial: '72', name: 'AUDITORIUM, Lakhanwala', buildingName: 'AUDITORIUM BUILDING', metadata: {} };
 
-test('a new project gets the DPR and WORKING folders of the studio', async () => {
+test('a new project gets the DPR and GFC folders of the studio', async () => {
   fs.mkdirSync(path.join(root, 'government projects', '2026', '71 Old project'), { recursive: true });
   fs.writeFileSync(path.join(root, 'government projects', '2026', '71 Old project', 'keep.dwg'), 'original');
   const options = await admin.send('get', '/projects/new-options?category=GOVERNMENT&year=2026', undefined, 200);
@@ -67,9 +67,9 @@ test('a new project gets the DPR and WORKING folders of the studio', async () =>
   const own = ['government projects', '2026', '72 AUDITORIUM, Lakhanwala'];
   expect(project.code).toBe('G72_2026');
   expect(project.folderPath).toBe(path.join(root, ...own));
-  expect(dirs(...own)).toEqual(['01 DPR', '02 WORKING']);
+  expect(dirs(...own)).toEqual(['01 DPR', '02 GFC']);
   expect(dirs(...own, '01 DPR')).toEqual(['01 LOGS', '02 DOCUMENTS', '03 PRESENTATION', '04 ESTIMATE', '05 SITE PLAN AND MISCELLANOUS', '06 AUDITORIUM BUILDING', '07 ISSUED DRAWINGS']);
-  expect(dirs(...own, '02 WORKING')).toEqual(['01 LOGS', '02 DOCUMENTS', '03 QUANTITY ANALYSIS', '04 SITE PLAN AND MISCELLANOUS', '05 AUDITORIUM BUILDING', '06 ISSUED DRAWINGS', '07 3D WORK', '08 PRESENTATION']);
+  expect(dirs(...own, '02 GFC')).toEqual(['01 LOGS', '02 DOCUMENTS', '03 QUANTITY ANALYSIS', '04 SITE PLAN AND MISCELLANOUS', '05 AUDITORIUM BUILDING', '06 ISSUED DRAWINGS', '07 3D WORK', '08 PRESENTATION']);
   expect(fs.readFileSync(path.join(root, 'government projects', '2026', '71 Old project', 'keep.dwg'), 'utf8')).toBe('original');
 
   // The kind and the year folder are made when they do not exist yet, and numbers start at 01 in each.
@@ -92,7 +92,7 @@ test('a new project never touches an existing folder and leaves nothing behind w
   const same = { ...auditorium, serial: '90', name: 'Race' };
   const both = await Promise.all([admin.send('post', '/projects', same), senior.send('post', '/projects', same)]);
   expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
-  expect(dirs(...year, '90 Race')).toEqual(['01 DPR', '02 WORKING']);
+  expect(dirs(...year, '90 Race')).toEqual(['01 DPR', '02 GFC']);
 });
 
 test('an existing folder can be linked, and the folder settings are checked', async () => {
@@ -105,7 +105,7 @@ test('an existing folder can be linked, and the folder settings are checked', as
   const settings = await admin.send('get', '/settings', undefined, 200);
   await admin.send('put', '/settings', { ...settings, folderTemplate: ['..\\bad'] }, 400);
   await admin.send('put', '/settings', { ...settings, categoryFolders: { ...settings.categoryFolders, GOVERNMENT: '..' } }, 400);
-  await (await login('junior', 'JUNIOR_ARCHITECT')).send('post', '/projects', auditorium, 403);
+  await (await login('junior', 'DRAFTSMAN')).send('post', '/projects', auditorium, 403);
 });
 
 test('the location of new projects can be changed in the settings', async () => {

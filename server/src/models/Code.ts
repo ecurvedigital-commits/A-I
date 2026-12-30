@@ -1,10 +1,9 @@
 import { Schema, model } from 'mongoose';
-import { CODE_TYPES } from '@pims/shared';
 import { base } from './base.ts';
 
 const schema = new Schema({
   ...base,
-  type: { type: String, enum: CODE_TYPES, required: true },
+  type: { type: String, required: true },
   code: { type: String, required: true },
   label: { type: String, required: true },
   active: { type: Boolean, default: true },

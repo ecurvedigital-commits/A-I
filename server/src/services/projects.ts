@@ -1,12 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { z } from 'zod';
-import type { codeSchema, createProjectSchema, linkProjectSchema, memberSchema, updateCodeSchema, updateProjectSchema } from '@pims/shared';
-import { projectCode, SENIOR_ONLY_FLAGS, type ProjectCategory } from '@pims/shared';
+import type { createProjectSchema, linkProjectSchema, memberSchema, updateProjectSchema } from '@pims/shared';
+import { ARCHITECT_ONLY_FLAGS, projectCode, type ProjectCategory } from '@pims/shared';
 import { config } from '../config.ts';
-import { Code, IssuedNumber, Project, ProjectMember, Task, User } from '../models/index.ts';
+import { IssuedNumber, Project, ProjectMember, Task, User } from '../models/index.ts';
 import {
-  effectiveFlags, isAdmin, memberProjectIds, projectAccess, requireAdmin, requireFlag, requireManager, type Actor,
+  effectiveFlags, isAdmin, projectAccess, requireAdmin, requireFlag, requireManager, type Actor,
 } from '../policies/permissions.ts';
 import { badRequest, conflict, notFound } from '../utils/errors.ts';
 import { checkProjectFolder, fileError, joinInside, resolveInside } from '../utils/safePath.ts';
@@ -14,9 +14,11 @@ import { withTx } from '../utils/tx.ts';
 import { audit } from './audit.ts';
 import { getSettings, projectRoots } from './settings.ts';
 
+/** Each project comes with the rights of this person in it. */
 export async function listProjects(actor: Actor) {
-  if (actor.role === 'ADMIN') return Project.find().sort('code').lean();
-  return Project.find({ _id: { $in: await memberProjectIds(actor) } }).sort('code').lean();
+  if (actor.role === 'ADMIN') return (await Project.find().sort('code').lean()).map((p) => ({ ...p, myFlags: effectiveFlags(actor.role, null) }));
+  const flags = new Map((await ProjectMember.find({ userId: actor.id }).lean()).map((m) => [String(m.projectId), m.flags]));
+  return (await Project.find({ _id: { $in: [...flags.keys()] } }).sort('code').lean()).map((p) => ({ ...p, myFlags: effectiveFlags(actor.role, flags.get(String(p._id))) }));
 }
 
 export async function getProject(actor: Actor, id: string) {
@@ -175,8 +177,8 @@ export async function saveMember(actor: Actor, projectId: string, data: z.output
   if (!project) throw notFound('Project');
   if (!user) throw notFound('User');
   if (user.role === 'ADMIN') throw badRequest('Administrators can already work in every project, so they are not added as members.');
-  if (user.role !== 'SENIOR_ARCHITECT' && SENIOR_ONLY_FLAGS.some((f) => data.flags[f])) {
-    throw badRequest('Only a Senior Architect can lead, review, approve or issue.');
+  if (user.role !== 'ARCHITECT' && ARCHITECT_ONLY_FLAGS.some((f) => data.flags[f])) {
+    throw badRequest('Only an Architect can lead, review, approve or issue.');
   }
   return withTx(async (session) => {
     const before = await ProjectMember.findOneAndUpdate(
@@ -191,33 +193,12 @@ export async function saveMember(actor: Actor, projectId: string, data: z.output
 export async function removeMember(actor: Actor, projectId: string, userId: string) {
   requireAdmin(actor);
   return withTx(async (session) => {
-    if (await Task.exists({ projectId, status: { $ne: 'COMPLETED' }, $or: [{ ownerId: userId }, { createdBy: userId }] }).session(session)) {
+    if (await Task.exists({ projectId, status: { $ne: 'COMPLETED' }, $or: [{ ownerId: userId }, { draftsmanIds: userId }, { createdBy: userId }] }).session(session)) {
       throw conflict('This person still has open tasks in this project. Finish them first.');
     }
     const before = await ProjectMember.findOneAndDelete({ projectId, userId }, { session }).lean();
     if (!before) throw notFound('Project member');
     await audit(actor, 'MEMBER_REMOVED', 'Project', projectId, { userId, flags: before.flags }, null, session);
-    return { ok: true };
-  });
-}
-
-// --- Code lists ---
-export const listCodes = () => Code.find().sort('type code').lean();
-export async function createCode(actor: Actor, data: z.output<typeof codeSchema>) {
-  requireAdmin(actor);
-  return withTx(async (session) => {
-    if (await Code.exists({ type: data.type, code: data.code }).session(session)) throw conflict('This code already exists.');
-    const [code] = await Code.create([{ ...data, createdBy: actor.id }], { session });
-    await audit(actor, 'CODE_CREATED', 'Code', code._id, null, data, session);
-    return code.toObject();
-  });
-}
-export async function updateCode(actor: Actor, id: string, data: z.output<typeof updateCodeSchema>) {
-  requireAdmin(actor);
-  return withTx(async (session) => {
-    const before = await Code.findByIdAndUpdate(id, { $set: data }, { session }).lean();
-    if (!before) throw notFound('Code');
-    await audit(actor, 'CODE_UPDATED', 'Code', id, { label: before.label, active: before.active }, data, session);
     return { ok: true };
   });
 }

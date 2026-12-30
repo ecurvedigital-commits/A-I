@@ -25,7 +25,7 @@ export async function deadlineReminders(date = today()) {
   const tasks = await Task.find({ deadline: { $in: [tomorrow, yesterday] }, status: { $in: ['PENDING', 'ACTIVE'] } }).lean();
   for (const task of tasks) {
     const message = task.deadline === tomorrow ? `"${task.title}" is due tomorrow.` : `"${task.title}" is overdue.`;
-    await notify(null, [task.ownerId, ...(task.deadline === yesterday ? [task.createdBy] : [])], 'DEADLINE', message, `/tasks/${String(task._id)}`);
+    await notify(null, [task.ownerId, ...(task.draftsmanIds ?? []), ...(task.deadline === yesterday ? [task.createdBy] : [])], 'DEADLINE', message, `/tasks/${String(task._id)}`);
   }
 }
 

@@ -1,32 +1,36 @@
 import { useState } from 'react';
-import { Alert, Button, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router';
 import { z } from 'zod';
-import { CODE_TYPES, codeSchema, createUserSchema, MEMBER_FLAGS, memberSchema, resetPasswordSchema, ROLES, SENIOR_ONLY_FLAGS, SERIAL_SCOPES, settingsSchema, updateCodeSchema, updateUserSchema, type MemberFlag, type Role, type Settings } from '@pims/shared';
+import { createUserSchema, hasCodes, MEMBER_FLAGS, memberSchema, resetPasswordSchema, ROLES, ARCHITECT_ONLY_FLAGS, SERIAL_SCOPES, settingsSchema, updateUserSchema, type MemberFlag, type Role, type Settings } from '@pims/shared';
 import { api } from '../../api/client';
-import type { Code, Member, ProjectRef, User } from '../../api/types';
+import type { Member, ProjectRef, User } from '../../api/types';
+import { CodeList } from '../../components/CodeList';
 import { useCreating } from '../../components/CreateInProject';
 import { Confirm, Empty, Loaded } from '../../components/Feedback';
 import { CheckInput, enumOptions, NumberInput, SelectInput, TextInput } from '../../components/fields';
 import { label } from '../../components/format';
 import { FormDialog, PageHead, Section } from '../../components/Page';
 import { DataTable, Num } from '../../components/Table';
-import { useAction, useApi } from '../../hooks/data';
+import { useAction, useApi, useMe, useTokenColumns } from '../../hooks/data';
 
 // --- Users ---
 export function AdminUsers() {
   const [creating, setCreating] = useCreating();
-  const [dialog, setDialog] = useState<{ kind: 'edit' | 'password'; user: User } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'edit' | 'password' | 'delete'; user: User } | null>(null);
   const close = () => setDialog(null);
+  const me = useMe().data?.user.id;
+  const remove = useAction((id: string) => api.delete(`/users/${id}`), 'User deleted', close);
   return (
     <><PageHead title="Users"><Button variant="contained" onClick={() => setCreating(true)}>New user</Button></PageHead>
       <Section title="All users"><Loaded query={useApi<User[]>('/users')}>{(rows) => <DataTable rows={rows} rowKey={(u) => u._id} empty="No users." search={(u) => `${u.name} ${u.username}`} columns={[
         { head: 'Name', cell: (u) => u.name }, { head: 'Username', cell: (u) => u.username }, { head: 'Role', cell: (u) => label(u.role) }, { head: 'Account', cell: (u) => (u.active ? 'Active' : 'Deactivated') },
-        { head: 'Actions', width: 230, cell: (u) => <Stack direction="row"><Button size="small" onClick={() => setDialog({ kind: 'edit', user: u })}>Edit</Button><Button size="small" onClick={() => setDialog({ kind: 'password', user: u })}>Reset password</Button></Stack> },
+        { head: 'Actions', width: 300, cell: (u) => <Stack direction="row"><Button size="small" onClick={() => setDialog({ kind: 'edit', user: u })}>Edit</Button><Button size="small" onClick={() => setDialog({ kind: 'password', user: u })}>Reset password</Button>{u._id !== me && <Button size="small" color="error" onClick={() => setDialog({ kind: 'delete', user: u })}>Delete</Button>}</Stack> },
       ]} />}</Loaded></Section>
-      {creating && <NewUser onClose={() => setCreating(false)} />}{dialog?.kind === 'edit' && <EditUser user={dialog.user} onClose={close} />}{dialog?.kind === 'password' && <ResetPassword user={dialog.user} onClose={close} />}</>
+      {creating && <NewUser onClose={() => setCreating(false)} />}{dialog?.kind === 'edit' && <EditUser user={dialog.user} onClose={close} />}{dialog?.kind === 'password' && <ResetPassword user={dialog.user} onClose={close} />}
+      <Confirm open={dialog?.kind === 'delete'} title={`Delete ${dialog?.user.name}?`} text="The user can no longer log in and is removed from every project. Finished work and history keep the name. This cannot be undone." action="Delete user" danger busy={remove.isPending} onClose={close} onConfirm={() => remove.mutate(dialog!.user._id)} /></>
   );
 }
 function NewUser({ onClose }: { onClose: () => void }) {
@@ -49,24 +53,11 @@ function ResetPassword({ user, onClose }: { user: User; onClose: () => void }) {
 
 // --- Code lists ---
 export function AdminCodes() {
-  const [edit, setEdit] = useState<Code | 'new' | null>(null);
+  const lists = (useTokenColumns() ?? []).filter((c) => c.list && (c.active || hasCodes(c.list)));
   return (
-    <><PageHead title="Code lists" note="Used in register numbers. A code cannot be renamed, only switched off."><Button variant="contained" onClick={() => setEdit('new')}>New code</Button></PageHead>
-      <Loaded query={useApi<Code[]>('/codes')}>{(rows) => <>{CODE_TYPES.map((type) => <Section key={type} title={label(type)}><DataTable rows={rows.filter((c) => c.type === type)} rowKey={(c) => c._id} empty="No codes yet." columns={[
-        { head: 'Code', width: 120, cell: (c) => <Num>{c.code}</Num> }, { head: 'Label', cell: (c) => c.label }, { head: 'Use', width: 120, cell: (c) => (c.active ? 'Active' : 'Switched off') }, { head: 'Action', width: 90, cell: (c) => <Button size="small" onClick={() => setEdit(c)}>Edit</Button> },
-      ]} /></Section>)}</>}</Loaded>
-      {edit === 'new' && <NewCode onClose={() => setEdit(null)} />}{edit && edit !== 'new' && <EditCode code={edit} onClose={() => setEdit(null)} />}</>
+    <><PageHead title="Code lists" note="The options of the dropdowns in tokens and register entries. Codes are part of register numbers, so only the name can be changed." />
+      {lists.map((c) => <Section key={c.key} title={c.name}><Box sx={{ maxWidth: 640 }}><CodeList type={c.list} /></Box></Section>)}</>
   );
-}
-function NewCode({ onClose }: { onClose: () => void }) {
-  const { control, handleSubmit } = useForm({ resolver: zodResolver(codeSchema), defaultValues: { type: 'DOMAIN', code: '', label: '', active: true } });
-  const save = useAction((v: z.output<typeof codeSchema>) => api.post('/codes', v), 'Code created', onClose);
-  return <FormDialog title="New code" onClose={onClose} busy={save.isPending} action="Create code" onSubmit={handleSubmit((v) => save.mutate(v))}><SelectInput control={control} name="type" label="List" options={enumOptions(CODE_TYPES)} /><TextInput control={control} name="code" label="Code" helperText="Letters and numbers only" /><TextInput control={control} name="label" label="Label" /></FormDialog>;
-}
-function EditCode({ code, onClose }: { code: Code; onClose: () => void }) {
-  const { control, handleSubmit } = useForm({ resolver: zodResolver(updateCodeSchema), defaultValues: { label: code.label, active: code.active } });
-  const save = useAction((v: z.output<typeof updateCodeSchema>) => api.put(`/codes/${code._id}`, v), 'Code saved', onClose);
-  return <FormDialog title={`Edit ${code.code}`} onClose={onClose} busy={save.isPending} onSubmit={handleSubmit((v) => save.mutate(v))}><TextInput control={control} name="label" label="Label" /><CheckInput control={control} name="active" label="Can be used for new entries" /></FormDialog>;
 }
 
 // --- Project members ---
@@ -80,7 +71,7 @@ export function AdminMembers() {
   const members = useApi<Member[]>(projectId ? `/members/${projectId}` : null);
   const remove = useAction((userId: string) => api.delete(`/members/${projectId}/${userId}`), 'Member removed', () => setRemoving(null));
   return (
-    <><PageHead title="Project members" note="People see a project only when they are a member. At least two Senior Architects are needed, because nobody can check their own work. Administrators can work in every project.">{projectId && <Button variant="contained" onClick={() => setEdit('new')}>Add member</Button>}</PageHead>
+    <><PageHead title="Project members" note="People see a project only when they are a member. At least two Architects are needed, because nobody can check their own work. Administrators can work in every project.">{projectId && <Button variant="contained" onClick={() => setEdit('new')}>Add member</Button>}</PageHead>
       <Loaded query={projects}>{(list) => list.length ? <TextField select label="Project" value={projectId} onChange={(e) => setProject(e.target.value)} sx={{ mb: 2, width: 360 }}>{list.map((p) => <MenuItem key={p._id} value={p._id}>{p.code} {p.name}</MenuItem>)}</TextField> : <Empty>There are no projects yet. Create one on the Projects page.</Empty>}</Loaded>
       {projectId && <Section title="Members"><Loaded query={members}>{(rows) => <DataTable rows={rows.filter((m) => m.role !== 'ADMIN')} rowKey={(m) => m.userId} empty="No members yet." columns={[
         { head: 'Name', cell: (m) => `${m.name}${m.active ? '' : ' (deactivated)'}` }, { head: 'Role', cell: (m) => label(m.role) }, { head: 'Rights', cell: (m) => MEMBER_FLAGS.filter((f) => m.flags[f]).map((f) => flagText[f]).join(', ') || 'Own tasks only' },
@@ -93,11 +84,11 @@ export function AdminMembers() {
 function MemberForm({ projectId, member, existing, onClose }: { projectId: string; member?: Member; existing: Member[]; onClose: () => void }) {
   const users = (useApi<User[]>('/users').data ?? []).filter((u) => u.role !== 'ADMIN' && (member ? u._id === member.userId : u.active && !existing.some((m) => m.userId === u._id)));
   const { control, handleSubmit, watch } = useForm({ resolver: zodResolver(memberSchema), defaultValues: { userId: member?.userId ?? '', flags: member?.flags ?? { canCreateRegister: true, canReview: false, isLead: false, canApproveIssue: false, canIssue: false, canStandardsCheck: false } } });
-  const senior = users.find((u) => u._id === watch('userId'))?.role === 'SENIOR_ARCHITECT';
-  const save = useAction((v: z.output<typeof memberSchema>) => api.put(`/members/${projectId}`, senior ? v : { ...v, flags: { ...v.flags, ...Object.fromEntries(SENIOR_ONLY_FLAGS.map((f) => [f, false])) } }), 'Member saved', onClose);
+  const architect = users.find((u) => u._id === watch('userId'))?.role === 'ARCHITECT';
+  const save = useAction((v: z.output<typeof memberSchema>) => api.put(`/members/${projectId}`, architect ? v : { ...v, flags: { ...v.flags, ...Object.fromEntries(ARCHITECT_ONLY_FLAGS.map((f) => [f, false])) } }), 'Member saved', onClose);
   return <FormDialog title={member ? `Rights of ${member.name}` : 'Add member'} onClose={onClose} busy={save.isPending} onSubmit={handleSubmit((v) => save.mutate(v))}>
     <SelectInput control={control} name="userId" label="Person" disabled={!!member} options={users.map((u) => ({ value: u._id, label: `${u.name} (${label(u.role)})` }))} />
-    <div>{MEMBER_FLAGS.map((f) => { const locked = SENIOR_ONLY_FLAGS.includes(f) && !senior; return <div key={f}><CheckInput control={control} name={`flags.${f}`} disabled={locked} label={flagText[f] + (locked ? ' (Senior Architect only)' : '')} /></div>; })}</div></FormDialog>;
+    <div>{MEMBER_FLAGS.map((f) => { const locked = ARCHITECT_ONLY_FLAGS.includes(f) && !architect; return <div key={f}><CheckInput control={control} name={`flags.${f}`} disabled={locked} label={flagText[f] + (locked ? ' (Architect only)' : '')} /></div>; })}</div></FormDialog>;
 }
 
 // --- Settings ---

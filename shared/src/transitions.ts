@@ -1,4 +1,4 @@
-import type { EntryStatus, IssueStatus, TaskStatus, TransmittalStatus } from './enums';
+import type { EntryStatus, IssueStatus, TaskStatus, TokenStatus, TransmittalStatus } from './enums';
 
 /** The only place where allowed status changes are defined. */
 export interface Transition<S extends string> {
@@ -28,7 +28,18 @@ export const TASK_TRANSITIONS = {
   submit: { from: ['ACTIVE'], to: 'SUBMITTED' },
   return: { from: ['SUBMITTED'], to: 'ACTIVE' },
   accept: { from: ['SUBMITTED'], to: 'COMPLETED' },
+  /** Used only when a task has tokens: its status then follows from them. */
+  tokensOpen: { from: ['PENDING', 'SUBMITTED', 'COMPLETED'], to: 'ACTIVE' },
+  tokensCompleted: { from: ['PENDING', 'ACTIVE', 'SUBMITTED'], to: 'COMPLETED' },
 } satisfies Record<string, Transition<TaskStatus>>;
+
+export const TOKEN_TRANSITIONS = {
+  start: { from: ['PENDING', 'REWORK'], to: 'IN_PROGRESS' },
+  submit: { from: ['IN_PROGRESS'], to: 'SUBMITTED' },
+  approve: { from: ['SUBMITTED'], to: 'APPROVED' },
+  rework: { from: ['SUBMITTED'], to: 'REWORK' },
+  complete: { from: ['APPROVED'], to: 'COMPLETED' },
+} satisfies Record<string, Transition<TokenStatus>>;
 
 export const TRANSMITTAL_TRANSITIONS = {
   approve: { from: ['DRAFT'], to: 'APPROVED' },

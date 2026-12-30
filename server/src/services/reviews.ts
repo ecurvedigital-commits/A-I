@@ -4,7 +4,7 @@ import { ISSUE_TRANSITIONS, type annotationSchema, type submitReviewSchema } fro
 import { Annotation, FileRef, ProjectMember, RegisterItem, Review, Revision, Task, User } from '../models/index.ts';
 import {
   effectiveFlags, isAdmin, isDesignAuthor, isItemWorker, isReviewerOf, requireFlag, requireNotDesignAuthor, requireReviewer,
-  reviewAccess, same, type Actor,
+  reviewAccess, same, workerFilter, type Actor,
 } from '../policies/permissions.ts';
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors.ts';
 import { resolveInside } from '../utils/safePath.ts';
@@ -29,7 +29,7 @@ async function checkReviewer(projectId: Id, registerItemId: Id, reviewerId: stri
 
 /** The report line needs a task: used automatically when only one fits, otherwise the person chooses. */
 async function findTask(actor: Actor, registerItemId: Id, chosen: string | null) {
-  const tasks = await Task.find({ ownerId: actor.id, registerItemIds: registerItemId, status: { $ne: 'COMPLETED' } }).lean();
+  const tasks = await Task.find({ ...workerFilter(actor.id), registerItemIds: registerItemId, status: { $ne: 'COMPLETED' } }).lean();
   const task = chosen ? tasks.find((t) => same(t._id, chosen)) : tasks.length === 1 ? tasks[0] : undefined;
   if (task) return task;
   throw badRequest(tasks.length ? 'This item is in more than one of your tasks. Choose the task.' : 'This item is not in any of your open tasks. Link it to a task first.');

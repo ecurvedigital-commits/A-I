@@ -34,7 +34,7 @@ export function ItemDetail() {
       const mine = item.createdBy._id === me.id;
       const live = item.entryStatus !== 'CANCELLED';
       // The report line goes to the person who submits, so an administrator needs an own task for it.
-      const hasTask = item.tasks.some((t) => t.ownerId?._id === me.id && t.status !== 'COMPLETED');
+      const hasTask = item.tasks.some((t) => (t.ownerId?._id === me.id || t.draftsmanIds?.includes(me.id)) && t.status !== 'COMPLETED');
       const canSend = item.can.work && (!admin || hasTask) && live && item.entryStatus !== 'RETURNED' && (rev.issueStatus === 'IN_PRODUCTION' || rev.issueStatus === 'CORRECTION_REQUIRED');
       return (
         <>
@@ -128,7 +128,7 @@ function SubmitReview({ item, me, onClose }: { item: Detail; me: string; onClose
   const go = useNavigate();
   const [path, setPath] = useState(item.files.find((f) => f.path.toLowerCase().endsWith('.pdf') && f.state !== 'MISSING')?.path ?? '');
   const [reviewerId, setReviewer] = useState('');
-  const tasks = item.tasks.filter((t) => t.ownerId?._id === me && t.status !== 'COMPLETED');
+  const tasks = item.tasks.filter((t) => (t.ownerId?._id === me || t.draftsmanIds?.includes(me!)) && t.status !== 'COMPLETED');
   const [taskId, setTask] = useState(tasks.length === 1 ? tasks[0]._id : '');
   const reviewers = useMembers(item.project._id).filter((m) => m.active && m.flags.canReview && m.userId !== me);
   const send = useAction(() => api.post<{ reviewId: string }>(`/revisions/${item.revisions[0]._id}/submit`, { path, reviewerId, taskId }), 'Submitted for review. A line was added to your daily report.', (r) => go(`/reviews/${r.reviewId}`));

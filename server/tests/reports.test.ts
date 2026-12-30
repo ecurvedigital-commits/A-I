@@ -7,13 +7,13 @@ let senior: Client, senior2: Client, projectId: string, n = 0;
 const day = today();
 beforeAll(async () => {
   await start();
-  [senior, senior2] = [await login('senior', 'SENIOR_ARCHITECT'), await login('senior2', 'SENIOR_ARCHITECT')];
+  [senior, senior2] = [await login('senior', 'ARCHITECT'), await login('senior2', 'ARCHITECT')];
   projectId = await makeProject([[senior, ALL], [senior2, ALL]]);
 });
 afterAll(stop);
 /** Each test gets a new person, so there is always a new daily report. */
 async function newJunior() {
-  const c = await login(`junior${++n}`, 'JUNIOR_ARCHITECT');
+  const c = await login(`junior${++n}`, 'DRAFTSMAN');
   const { ProjectMember } = await import('../src/models/index.ts');
   await ProjectMember.create({ projectId, userId: c.id, flags: { canCreateRegister: true } });
   return c;

@@ -1,11 +1,13 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { IssuedNumber, RegisterItem } from '../src/models/index.ts';
+import { IssuedNumber, RegisterItem, Task } from '../src/models/index.ts';
 import { ALL, login, makeItem, makeProject, start, stop, writePdf, type Client } from './helpers.ts';
 
 let senior: Client, senior2: Client, junior: Client, admin: Client, projectId: string;
 beforeAll(async () => {
   await start();
-  [senior, senior2, junior, admin] = [await login('senior', 'SENIOR_ARCHITECT'), await login('senior2', 'SENIOR_ARCHITECT'), await login('junior', 'JUNIOR_ARCHITECT'), await login('admin', 'ADMIN')];
+  [senior, senior2, junior, admin] = [await login('senior', 'ARCHITECT'), await login('senior2', 'ARCHITECT'), await login('junior', 'DRAFTSMAN'), await login('admin', 'ADMIN')];
   projectId = await makeProject([[senior, ALL], [senior2, ALL], [junior, ['canCreateRegister']]]);
 });
 afterAll(stop);
@@ -81,19 +83,37 @@ test('in the standard folders every task and entry gets its own number, from 01 
   expect(folders).toHaveLength(15);
   expect(folders[0]).toBe('01 DPR\\01 LOGS');
 
-  const task = async (projectId: string, folder: string) => (await admin.send('post', '/tasks', { projectId, ownerId: junior.id, title: 'T', workType: 'DRAWING', folder }, 201)).number;
+  const task = async (projectId: string, folder: string) => (await admin.send('post', '/tasks', { projectId, ownerId: admin.id, draftsmanIds: [junior.id], title: 'T', workType: 'DRAWING', folder }, 201)).number;
   const entry = (folder: string, status = 201) => junior.send('post', '/register-items', { projectId: g._id, itemType: 'DRAWING', title: 'Plan', folder }, status);
-  expect(await task(g._id, '01 DPR\\01 LOGS')).toBe('G1_2026_DPR_LOGS_01');
-  const item = await entry('01 DPR\\01 LOGS');
-  expect(item.number).toBe('G1_2026_DPR_LOGS_02');
+  expect(await task(g._id, '01 DPR\\02 DOCUMENTS')).toBe('G1_2026_DPR_DOCUMENTS_01');
+  const item = await entry('01 DPR\\02 DOCUMENTS');
+  expect(item.number).toBe('G1_2026_DPR_DOCUMENTS_02');
   expect(await task(g._id, '01 DPR\\06 HALL')).toBe('G1_2026_DPR_HALL_01');
-  expect(await task(g._id, '02 WORKING\\01 LOGS')).toBe('G1_2026_WORKING_LOGS_01');
-  expect(await task(next._id, '01 DPR\\01 LOGS')).toBe('G1_2027_DPR_LOGS_01');
-  const many = await Promise.all(Array.from({ length: 20 }, (_, i) => (i % 2 ? task(g._id, '02 WORKING\\07 3D WORK') : entry('02 WORKING\\07 3D WORK').then((x) => x.number))));
-  expect(many.sort()).toEqual(Array.from({ length: 20 }, (_, i) => `G1_2026_WORKING_3D_${String(i + 1).padStart(2, '0')}`));
+  await Task.updateMany({ projectId: g._id }, { status: 'COMPLETED' }); // GFC comes after DPR
+  expect(await task(g._id, '02 GFC\\02 DOCUMENTS')).toBe('G1_2026_GFC_DOCUMENTS_01');
+  expect(await task(next._id, '01 DPR\\02 DOCUMENTS')).toBe('G1_2027_DPR_DOCUMENTS_01');
+  const many = await Promise.all(Array.from({ length: 20 }, (_, i) => (i % 2 ? task(g._id, '02 GFC\\07 3D WORK') : entry('02 GFC\\07 3D WORK').then((x) => x.number))));
+  expect(many.sort()).toEqual(Array.from({ length: 20 }, (_, i) => `G1_2026_GFC_3D_${String(i + 1).padStart(2, '0')}`));
 
   // The save folder follows the choice; another folder gives a new number; the folder must be real.
-  expect((await junior.send('get', `/register-items/${item._id}`, undefined, 200)).saveFolder).toMatch(/01 DPR\\01 LOGS$/);
-  expect((await junior.send('put', `/register-items/${item._id}`, { itemType: 'DRAWING', title: 'Plan', folder: '02 WORKING\\08 PRESENTATION' }, 200)).number).toBe('G1_2026_WORKING_PRESENTATION_01');
-  for (const bad of ['', '..\\..', '01 DPR', '01 DPR\\99 NOTHING']) await entry(bad, 400);
+  expect((await junior.send('get', `/register-items/${item._id}`, undefined, 200)).saveFolder).toMatch(/01 DPR\\02 DOCUMENTS$/);
+  expect((await junior.send('put', `/register-items/${item._id}`, { itemType: 'DRAWING', title: 'Plan', folder: '02 GFC\\08 PRESENTATION' }, 200)).number).toBe('G1_2026_GFC_PRESENTATION_01');
+  for (const bad of ['', '..\\..', '01 DPR', '01 DPR\\99 NOTHING', '01 DPR\\01 LOGS', '02 GFC\\01 logs']) await entry(bad, 400);
+});
+
+test('GFC tasks start only when all DPR tasks are completed, also in older projects with a WORKING folder', async () => {
+  const p = await admin.send('post', '/projects', { category: 'GOVERNMENT', year: 2028, serial: '01', name: 'Order', buildingName: 'HALL', metadata: {} }, 201);
+  fs.renameSync(path.join(p.folderPath, '02 GFC'), path.join(p.folderPath, '02 WORKING'));
+  const gfc = '02 WORKING\\02 DOCUMENTS';
+  const add = (by: Client, folder: string, status: number) => by.send('post', '/tasks', { projectId: p._id, ownerId: senior.id, title: 'T', workType: 'DRAWING', folder }, status);
+  const stage = () => admin.send('get', `/projects/${p._id}/stage`, undefined, 200);
+  await add(admin, gfc, 409); // no DPR work yet
+  const [a, b] = [await add(admin, '01 DPR\\02 DOCUMENTS', 201), await add(admin, '01 DPR\\03 PRESENTATION', 201)];
+  await Task.updateOne({ _id: a._id }, { status: 'COMPLETED' });
+  expect(await stage()).toEqual({ total: 2, completed: 1, gfcOpen: false });
+  await add(admin, gfc, 409);
+  await Task.updateOne({ _id: b._id }, { status: 'COMPLETED' });
+  expect(await stage()).toEqual({ total: 2, completed: 2, gfcOpen: true });
+  expect((await add(admin, gfc, 201)).number).toBe('G1_2028_GFC_DOCUMENTS_01');
+  await junior.send('get', `/projects/${p._id}/stage`, undefined, 403);
 });

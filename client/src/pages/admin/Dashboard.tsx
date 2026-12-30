@@ -21,6 +21,7 @@ import { label, showDate, showHours, showTime, today } from '../../components/fo
 import { Lottie } from '../../components/Lottie';
 import { Section } from '../../components/Page';
 import { useApi } from '../../hooks/data';
+import { hasTab } from '../../layouts/tabs';
 
 type Count = { status: string; count: number };
 interface Data {
@@ -80,6 +81,7 @@ function HoursChart({ days }: { days: Data['hours'] }) {
 const create = [['/projects/new', 'New project'], ['/registers?new=1', 'New register entry'], ['/transmittals?new=1', 'New transmittal'], ['/admin/users?new=1', 'New user'], ['/admin/members', 'Add project member']];
 
 export function Dashboard() {
+  const reports = hasTab('ADMIN', '/team');
   const unread = useApi<Inbox>('/notifications').data?.unread ?? 0;
   return (
     <Loaded query={useApi<Data>('/dashboard')}>{({ counts: c, ...d }) => (
@@ -87,33 +89,33 @@ export function Dashboard() {
         <header className="blueprint mb-6 rounded-[18px] p-6 text-white">
           <div className="mb-5 flex flex-wrap items-center gap-6"><Lottie name="blueprint" size={150} loop={false} />
             <div className="min-w-[260px] flex-1"><Typography variant="h1" sx={{ fontSize: '2.5rem' }}>Dashboard</Typography><p className="mt-1 mb-0 text-[#cdd7fb]">{showDate(today())}. Create, assign, check and approve work in every project.</p></div>
-            <Button component={Link} to="/tasks?new=1" variant="contained" color="secondary" size="large">Assign task</Button>
+            <Button component={Link} to="/tasks/new" variant="contained" color="secondary" size="large">Create task</Button>
           </div>
-          <nav aria-label="Create" className="mb-5 flex flex-wrap gap-2">{create.map(([to, text]) => <Button key={to} component={Link} to={to} variant="outlined" sx={{ '&&': { bgcolor: '#fff', color: 'primary.main', borderColor: '#fff' }, '&&:hover': { bgcolor: '#e6ebfb' } }}>{text}</Button>)}</nav>
+          <nav aria-label="Create" className="mb-5 flex flex-wrap gap-2">{create.filter(([to]) => hasTab('ADMIN', to!) || to === '/projects/new').map(([to, text]) => <Button key={to} component={Link} to={to} variant="outlined" sx={{ '&&': { bgcolor: '#fff', color: 'primary.main', borderColor: '#fff' }, '&&:hover': { bgcolor: '#e6ebfb' } }}>{text}</Button>)}</nav>
           <Pipeline stages={d.issue} />
         </header>
         <Panel title="Work" columns="grid-cols-5 max-[1200px]:grid-cols-2">
           <Cell to="/projects" icon={<FolderOpen />} name="Projects" value={c.projects} note="active" />
           <Cell to="/registers" icon={<Article />} name="Registers" value={c.registers} note="entries in use" />
           <Cell to="/tasks" icon={<Assignment />} name="Tasks" value={c.tasks} alert={c.overdue > 0} note={c.overdue ? `${c.overdue} overdue, ${c.blocked} blocked` : `open, ${c.blocked} blocked`} />
-          <Cell to="/verify" icon={<FactCheck />} name="Entries to verify" value={c.toVerify} note="waiting for verification" />
+          {hasTab('ADMIN', '/verify') && <Cell to="/verify" icon={<FactCheck />} name="Entries to verify" value={c.toVerify} note="waiting for verification" />}
           <Cell to="/reviews" icon={<RateReview />} name="Reviews" value={c.reviews} note="open" />
-          <Cell to="/team" icon={<EditNote />} name="Daily reports" value={`${c.reportsToday} / ${c.staff}`} note="submitted today" />
-          <Cell to="/weekly" icon={<CalendarViewWeek />} name="Weekly reports" value={showHours(c.hoursWeek)} note="in the last 7 days" />
-          <Cell to="/hurdles" icon={<ReportProblem />} name="Hurdles" value={c.hurdles} alert={c.hurdles > 0} note={c.hurdles ? 'need an answer' : 'none open'} />
-          <Cell to="/transmittals" icon={<LocalShipping />} name="Transmittals" value={c.transmittals} note="not issued yet" />
+          {hasTab('ADMIN', '/team') && <Cell to="/team" icon={<EditNote />} name="Daily reports" value={`${c.reportsToday} / ${c.staff}`} note="submitted today" />}
+          {hasTab('ADMIN', '/weekly') && <Cell to="/weekly" icon={<CalendarViewWeek />} name="Weekly reports" value={showHours(c.hoursWeek)} note="in the last 7 days" />}
+          {hasTab('ADMIN', '/hurdles') && <Cell to="/hurdles" icon={<ReportProblem />} name="Hurdles" value={c.hurdles} alert={c.hurdles > 0} note={c.hurdles ? 'need an answer' : 'none open'} />}
+          {hasTab('ADMIN', '/transmittals') && <Cell to="/transmittals" icon={<LocalShipping />} name="Transmittals" value={c.transmittals} note="not issued yet" />}
           <Cell to="/inbox" icon={<InboxIcon />} name="Inbox" value={unread} note="unread" />
         </Panel>
-        <Panel title="Administration" columns="grid-cols-4 max-[1200px]:grid-cols-2">
+        <Panel title="Administration" columns="grid-cols-2">
           <Cell to="/admin/users" icon={<Person />} name="Users" value={c.users} note="active accounts" />
           <Cell to="/admin/members" icon={<Groups />} name="Project members" value={c.members} note="places in projects" />
-          <Cell to="/admin/codes" icon={<ListAlt />} name="Code lists" value={c.codes} note="active codes" />
-          <Cell to="/admin/settings" icon={<Settings />} name="Settings" note="numbering, reviews, folders" />
+          {hasTab('ADMIN', '/admin/codes') && <Cell to="/admin/codes" icon={<ListAlt />} name="Code lists" value={c.codes} note="active codes" />}
+          {hasTab('ADMIN', '/admin/settings') && <Cell to="/admin/settings" icon={<Settings />} name="Settings" note="numbering, reviews, folders" />}
         </Panel>
-        <div className="grid grid-cols-3 gap-x-5 max-[1100px]:grid-cols-1">
-          <Section title="Hours reported per day">{c.hoursWeek ? <HoursChart days={d.hours} /> : <Empty>No hours were reported in the last 7 days.</Empty>}</Section>
+        <div className={`grid gap-x-5 max-[1100px]:grid-cols-1 ${reports ? 'grid-cols-3' : ''}`}>
+          {reports && <Section title="Hours reported per day">{c.hoursWeek ? <HoursChart days={d.hours} /> : <Empty>No hours were reported in the last 7 days.</Empty>}</Section>}
           <Section title="Tasks by status"><Bars rows={d.tasks} /></Section>
-          <Section title="Daily report missing today">{d.missing.length ? <div className="flex flex-wrap gap-2">{d.missing.map((n) => <span key={n} className="rounded-full bg-paper px-3 py-1">{n}</span>)}</div> : <div className="flex items-center gap-3"><Lottie name="success" size={44} loop={false} /><Typography>Everyone has reported today.</Typography></div>}</Section>
+          {reports && <Section title="Daily report missing today">{d.missing.length ? <div className="flex flex-wrap gap-2">{d.missing.map((n) => <span key={n} className="rounded-full bg-paper px-3 py-1">{n}</span>)}</div> : <div className="flex items-center gap-3"><Lottie name="success" size={44} loop={false} /><Typography>Everyone has reported today.</Typography></div>}</Section>}
         </div>
         <Section title="Latest activity">{d.activity.length ? <ul className="m-0 list-none p-0">{d.activity.map((a) => <li key={a._id} className="flex gap-4 border-0 border-t border-solid border-line py-2"><span className="w-32 text-muted">{showTime(a.at)}</span><span className="w-48 font-semibold">{a.userId?.name ?? 'System'}</span><span>{label(a.action)}</span></li>)}</ul> : <Empty>Nothing has happened yet.</Empty>}</Section>
       </>

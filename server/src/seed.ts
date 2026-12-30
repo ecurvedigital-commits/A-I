@@ -7,6 +7,8 @@ import { connectDb } from './db.ts';
 import { Code, Project, ProjectMember, User } from './models/index.ts';
 import type { Actor } from './policies/permissions.ts';
 import { addFileRef, createItem, startWork } from './services/registers.ts';
+import { ensureLists } from './services/codes.ts';
+import { ensureColumns } from './services/columns.ts';
 import { createTask, startTask } from './services/tasks.ts';
 import { createUser } from './services/users.ts';
 import { samplePdf } from './utils/samplePdf.ts';
@@ -26,15 +28,23 @@ const person = async (username: string, name: string, role: Actor['role']): Prom
   return { id: String(user._id), name, role };
 };
 await person('admin', 'Office Admin', 'ADMIN');
-const senior = await person('senior', 'Sample Senior', 'SENIOR_ARCHITECT');
-const senior2 = await person('senior2', 'Second Senior', 'SENIOR_ARCHITECT');
-const junior = await person('junior', 'Sample Junior', 'JUNIOR_ARCHITECT');
+const senior = await person('senior', 'Sample Senior', 'ARCHITECT');
+const senior2 = await person('senior2', 'Second Senior', 'ARCHITECT');
+const junior = await person('junior', 'Sample Junior', 'ARCHITECT');
 const draftsman = await person('draftsman', 'Sample Draftsman', 'DRAFTSMAN');
 
+await ensureColumns();
+await ensureLists();
 await Code.create([
   { type: 'DOMAIN', code: 'B01', label: 'Building 01' },
   { type: 'DISCIPLINE', code: 'AR', label: 'Architecture' },
   { type: 'DISCIPLINE', code: 'ST', label: 'Structure' },
+  { type: 'DISCIPLINE', code: 'MEP', label: 'Mechanical, electrical, plumbing' },
+  { type: 'DELIVERABLE', code: 'DR', label: 'Drawing' },
+  { type: 'DELIVERABLE', code: 'RP', label: 'Report' },
+  { type: 'DELIVERABLE', code: 'PR', label: 'Presentation' },
+  { type: 'DELIVERABLE', code: '3D', label: '3D' },
+  { type: 'DELIVERABLE', code: 'ES', label: 'Estimate' },
 ]);
 
 const folderPath = path.win32.join(config.fileRoots[0], 'P001');
@@ -47,11 +57,11 @@ await ProjectMember.create([
   { projectId, userId: junior.id, flags: { canCreateRegister: true } }, { projectId, userId: draftsman.id, flags: { canCreateRegister: true } },
 ]);
 
-const task = (title: string, owner: Actor, workType: 'DRAWING' | 'MEETING', deadline: string | null) =>
-  createTask(senior, { projectId, title, ownerId: owner.id, workType, deadline, scope: '', expectedDeliverable: '', registerItemIds: [], folder: '' });
+const task = (title: string, owner: Actor, workType: 'DRAWING' | 'MEETING', deadline: string | null, draftsmen: Actor[] = []) =>
+  createTask(senior, { projectId, title, ownerId: owner.id, workType, deadline, scope: '', expectedDeliverable: '', registerItemIds: [], folder: '', priority: 'MEDIUM', draftsmanIds: draftsmen.map((d) => d.id), tokens: [] });
 const planTask = await task('Ground floor plan', junior, 'DRAWING', addDays(today(), 5));
 await task('Client meeting notes', junior, 'MEETING', null);
-const beamTask = await task('Beam layout', draftsman, 'DRAWING', addDays(today(), 8));
+const beamTask = await task('Beam layout', senior, 'DRAWING', addDays(today(), 8), [draftsman]);
 await startTask(junior, String(planTask._id));
 
 for (const [owner, classCode, title, taskId] of [[junior, 'AR', 'Ground floor plan', planTask._id], [draftsman, 'ST', 'Beam layout', beamTask._id]] as const) {

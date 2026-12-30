@@ -15,5 +15,7 @@ export { Review } from './Review.ts';
 export { Revision } from './Revision.ts';
 export { Setting } from './Setting.ts';
 export { Task } from './Task.ts';
+export { Token } from './Token.ts';
+export { TokenColumn } from './TokenColumn.ts';
 export { Transmittal } from './Transmittal.ts';
 export { User } from './User.ts';

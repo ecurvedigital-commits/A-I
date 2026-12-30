@@ -1,5 +1,5 @@
-import { MEMBER_FLAGS, SENIOR_ONLY_FLAGS, type MemberFlag, type MemberFlags, type Role } from '@pims/shared';
-import { Project, ProjectMember, RegisterItem, Review, Task } from '../models/index.ts';
+import { ARCHITECT_ONLY_FLAGS, MEMBER_FLAGS, type MemberFlag, type MemberFlags, type Role } from '@pims/shared';
+import { Project, ProjectMember, RegisterItem, Review, Task, Token } from '../models/index.ts';
 import { forbidden, notFound } from '../utils/errors.ts';
 import type { Id } from '../utils/id.ts';
 
@@ -7,7 +7,7 @@ import type { Id } from '../utils/id.ts';
  * The only permission layer. Services call these functions before reading or changing anything.
  *  - ADMIN manages users, codes, members and settings, and has every right in every project without being a member.
  *  - Nobody, including an ADMIN, can verify, check, approve or accept their own work.
- *  - A Senior Architect sees all work, but only in projects where they are a member.
+ *  - An Architect sees all work, but only in projects where they are a member.
  *  - Everyone else sees only their own work.
  */
 export interface Actor {
@@ -25,19 +25,19 @@ export interface Access {
 export const same = (a: unknown, b: unknown) => a != null && b != null && String(a) === String(b);
 export const isAdmin = (actor: Actor) => actor.role === 'ADMIN';
 /** People who run project work: assign tasks, verify, review and issue. */
-export const isManager = (actor: Actor) => isAdmin(actor) || actor.role === 'SENIOR_ARCHITECT';
+export const isManager = (actor: Actor) => isAdmin(actor) || actor.role === 'ARCHITECT';
 
 export function requireAdmin(actor: Actor) {
   if (actor.role !== 'ADMIN') throw forbidden();
 }
 export function requireManager(actor: Actor) {
-  if (!isManager(actor)) throw forbidden('Only a Senior Architect or an administrator can do this.');
+  if (!isManager(actor)) throw forbidden('Only an Architect or an administrator can do this.');
 }
 
-/** Flags that show or decide other people's work only count for a Senior Architect. An administrator always has all of them. */
+/** Flags that show or decide other people's work only count for an Architect. An administrator always has all of them. */
 export function effectiveFlags(role: Role, flags: Partial<MemberFlags> | null | undefined): MemberFlags {
   return Object.fromEntries(
-    MEMBER_FLAGS.map((f) => [f, role === 'ADMIN' || Boolean(flags?.[f]) && (role === 'SENIOR_ARCHITECT' || !SENIOR_ONLY_FLAGS.includes(f))]),
+    MEMBER_FLAGS.map((f) => [f, role === 'ADMIN' || Boolean(flags?.[f]) && (role === 'ARCHITECT' || !ARCHITECT_ONLY_FLAGS.includes(f))]),
   ) as MemberFlags;
 }
 
@@ -70,7 +70,7 @@ export async function memberProjectIds(actor: Actor) {
 /** Database filter for the items this person may see in a project. */
 export async function visibleItems(actor: Actor, access: Access): Promise<Record<string, unknown>> {
   if (access.oversight) return { projectId: access.projectId };
-  const linked = await Task.find({ projectId: access.projectId, ownerId: actor.id }).distinct('registerItemIds');
+  const linked = await Task.find({ projectId: access.projectId, ...workerFilter(actor.id) }).distinct('registerItemIds');
   return { projectId: access.projectId, $or: [{ createdBy: actor.id }, { _id: { $in: linked } }] };
 }
 export async function itemAccess(actor: Actor, itemId: Id) {
@@ -83,14 +83,17 @@ export async function itemAccess(actor: Actor, itemId: Id) {
 /** Someone who entered the item, or has it in one of their tasks. An administrator can help with any item. */
 export async function isItemWorker(actor: Actor, item: { _id: Id; createdBy?: unknown }) {
   if (isAdmin(actor)) return true;
-  return same(item.createdBy, actor.id) || Boolean(await Task.exists({ ownerId: actor.id, registerItemIds: item._id }));
+  return same(item.createdBy, actor.id) || Boolean(await Task.exists({ ...workerFilter(actor.id), registerItemIds: item._id }));
 }
-/** Someone who did the design work: submitted it for review, or owns a (non-review) task for it. */
+/**
+ * Someone who did the design work: submitted it for review, or works on a (non-review) task for it.
+ * The Architect of a task with draftsmen leads the work, so they only count when they have a token in it.
+ */
 export async function isDesignAuthor(userId: string, registerItemId: Id) {
-  return Boolean(
-    (await Review.exists({ registerItemId, submittedBy: userId })) ||
-      (await Task.exists({ ownerId: userId, registerItemIds: registerItemId, workType: { $ne: 'REVIEW' } })),
-  );
+  if (await Review.exists({ registerItemId, submittedBy: userId })) return true;
+  const design = { registerItemIds: registerItemId, workType: { $ne: 'REVIEW' as const } };
+  if (await Task.exists({ ...design, $or: [{ draftsmanIds: userId }, { ownerId: userId, 'draftsmanIds.0': { $exists: false } }] })) return true;
+  return Boolean(await Token.exists({ assignedTo: userId, taskId: { $in: await Task.find(design).distinct('_id') } }));
 }
 export async function requireNotDesignAuthor(actor: Actor, registerItemId: Id) {
   if (await isDesignAuthor(actor.id, registerItemId)) throw forbidden('You cannot check or approve your own work.');
@@ -102,21 +105,36 @@ export async function requireVerifier(actor: Actor, access: Access, item: { crea
 }
 
 // --- Tasks ---
+type People = { ownerId: unknown; draftsmanIds?: unknown[] | null };
+/** Database filter for the tasks a person works on: as the assigned Architect or as a draftsman. */
+export const workerFilter = (userId: string) => ({ $or: [{ ownerId: userId }, { draftsmanIds: userId }] });
+export const isTaskWorker = (actor: Actor, task: People) => same(task.ownerId, actor.id) || Boolean(task.draftsmanIds?.some((d) => same(d, actor.id)));
 export async function taskAccess(actor: Actor, taskId: Id) {
   const task = await Task.findById(taskId).lean();
   if (!task) throw notFound('Task');
   const access = await projectAccess(actor, task.projectId);
-  if (!access.oversight && !same(task.ownerId, actor.id)) throw forbidden();
+  if (!access.oversight && !isTaskWorker(actor, task)) throw forbidden();
   return { task, access };
 }
-export function requireTaskOwner(actor: Actor, task: { ownerId: unknown }) {
-  if (!same(task.ownerId, actor.id)) throw forbidden('Only the person who has this task can do this.');
+export function requireTaskWorker(actor: Actor, task: People) {
+  if (!isTaskWorker(actor, task)) throw forbidden('Only the people who have this task can do this.');
 }
+export const canEditTask = (actor: Actor, task: { createdBy?: unknown }) => isAdmin(actor) || (isManager(actor) && same(task.createdBy, actor.id));
+/** Every Architect of the project and every administrator adds, assigns and decides tokens. Call taskAccess first: it checks the project. */
+export const canDecideToken = (actor: Actor, token: { assignedTo: unknown }) => isManager(actor) && !same(token.assignedTo, actor.id);
+/** The last step after approval belongs to the draftsmen: their own token, or a task they are on. */
+export const canCompleteToken = (actor: Actor, token: { assignedTo: unknown }) => actor.role === 'DRAFTSMAN' && same(token.assignedTo, actor.id);
+export function requireCompleter(allowed: boolean) {
+  if (!allowed) throw forbidden('Only the draftsman who has this work can mark it completed.');
+}
+type Decided = People & { createdBy?: unknown; submittedBy?: unknown };
+/** An Architect who leads draftsmen did not do the work, unless they submitted it themselves. */
+const didTheWork = (actor: Actor, task: Decided) =>
+  isTaskWorker(actor, task) && (!same(task.ownerId, actor.id) || !task.draftsmanIds?.length || same(task.submittedBy, actor.id));
 /** The person who assigned the task, or an administrator, but never the person who did the work. */
-export const canDecideTask = (actor: Actor, task: { createdBy?: unknown; ownerId: unknown }) =>
-  !same(task.ownerId, actor.id) && (isAdmin(actor) || same(task.createdBy, actor.id));
-export function requireAssigner(actor: Actor, task: { createdBy?: unknown; ownerId: unknown }) {
-  if (same(task.ownerId, actor.id)) throw forbidden('You cannot accept your own work.');
+export const canDecideTask = (actor: Actor, task: Decided) => !didTheWork(actor, task) && (isAdmin(actor) || same(task.createdBy, actor.id));
+export function requireAssigner(actor: Actor, task: Decided) {
+  if (didTheWork(actor, task)) throw forbidden('You cannot accept your own work.');
   if (!canDecideTask(actor, task)) throw forbidden('Only the person who assigned this task or an administrator can do this.');
 }
 

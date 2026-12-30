@@ -9,9 +9,9 @@ import { ALL, getApp, line, login, makeItem, makeProject, makeTask, PASSWORD, pr
 let senior: Client, outsider: Client, junior: Client, other: Client, admin: Client, projectId: string;
 beforeAll(async () => {
   await start();
-  senior = await login('senior', 'SENIOR_ARCHITECT');
-  outsider = await login('outsider', 'SENIOR_ARCHITECT');
-  junior = await login('junior', 'JUNIOR_ARCHITECT');
+  senior = await login('senior', 'ARCHITECT');
+  outsider = await login('outsider', 'ARCHITECT');
+  junior = await login('junior', 'DRAFTSMAN');
   other = await login('other', 'DRAFTSMAN');
   admin = await login('admin', 'ADMIN');
   projectId = await makeProject([[senior, ALL], [junior, ['canCreateRegister']], [other, ['canCreateRegister']]]);
@@ -42,7 +42,7 @@ test('a junior cannot read or change another person\'s work through the API', as
 });
 
 test('oversight flags have no effect for a junior, even if they are in the database', async () => {
-  const eager = await login('eager', 'JUNIOR_ARCHITECT');
+  const eager = await login('eager', 'DRAFTSMAN');
   const p = await makeProject([[senior, ALL], [other, ['canCreateRegister']], [eager, ALL]], 'P009');
   const item = await makeItem(other, p);
   await eager.send('get', `/register-items/${item.id}`, undefined, 403);
@@ -87,7 +87,8 @@ test('an administrator can do all project work without being a member', async ()
   for (const url of ['/dashboard', '/my-work', '/tasks', '/register-items', '/register-items/verification-queue', `/tasks/${task}`, `/files?projectId=${projectId}`, '/reviews', '/reports/hurdles',
     `/reports/team?date=${today()}`, `/reports/${today()}`, `/weekly?userId=${outsider.id}`, '/weekly/people', '/transmittals']) await admin.send('get', url, undefined, 200);
   for (const c of [junior, senior]) await c.send('get', '/dashboard', undefined, 403);
-  await junior.send('get', '/tasks', undefined, 403);
+  const visible = await junior.send('get', '/tasks', undefined, 200); // a draftsman gets the same list, with own tasks only
+  expect(visible.map((t: any) => t._id)).toEqual([seniors]);
   await junior.send('get', '/register-items', undefined, 403);
 });
 
@@ -115,7 +116,7 @@ test('an administrator cannot decide about their own work or change another pers
   await admin.send('put', `/reports/entries/${report.entries[0]._id}`, line(), 403);
 });
 
-test('a Senior Architect outside the project sees no project work', async () => {
+test('an Architect outside the project sees no project work', async () => {
   const task = await makeTask(senior, projectId, other.id);
   for (const c of [outsider]) {
     await c.send('get', `/tasks/${task}`, undefined, 403);

@@ -10,9 +10,9 @@ import { ALL, login, makeItem, makeProject, makeTask, projectDir, start, stop, w
 let senior: Client, senior2: Client, junior: Client, admin: Client, projectId: string;
 beforeAll(async () => {
   await start();
-  senior = await login('senior', 'SENIOR_ARCHITECT');
-  senior2 = await login('senior2', 'SENIOR_ARCHITECT');
-  junior = await login('junior', 'JUNIOR_ARCHITECT');
+  senior = await login('senior', 'ARCHITECT');
+  senior2 = await login('senior2', 'ARCHITECT');
+  junior = await login('junior', 'DRAFTSMAN');
   admin = await login('admin', 'ADMIN');
   projectId = await makeProject([[senior, ALL], [senior2, ALL], [junior, ['canCreateRegister']]]);
 });

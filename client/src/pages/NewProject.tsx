@@ -72,7 +72,7 @@ function Details({ category, onBack }: { category: ProjectCategory; onBack: () =
           <Stack direction="row" sx={{ gap: 2 }}><NumberInput control={control} name="year" label="Year" sx={{ width: 130 }} /><Box sx={{ width: 130 }}><TextInput control={control} name="serial" label="Number" /></Box>
             <div className="flex-1 rounded-[10px] bg-paper px-4 py-1"><span className="block text-xs text-muted">Project code</span><span className="font-din text-lg font-semibold">{Number(serial) > 0 ? projectCode(category, serial, year) : '–'}</span></div></Stack>
           <TextInput control={control} name="name" label="Project name" helperText="For example AUDITORIUM, Lakhanwala" autoFocus />
-          <TextInput control={control} name="buildingName" label="Building name" helperText="Name of the building folder inside DPR and WORKING" />
+          <TextInput control={control} name="buildingName" label="Building name" helperText="Name of the building folder inside DPR and GFC" />
           <TextInput control={control} name="metadata.clientName" label="Client" /><TextInput control={control} name="metadata.location" label="Location" /><TextInput control={control} name="metadata.description" label="Description" multiline minRows={2} />
           <Button type="submit" size="large" variant="contained" loading={save.isPending} disabled={!options.data} sx={{ alignSelf: 'flex-start' }}>Create project</Button>
         </Stack></Paper>

@@ -12,10 +12,10 @@ copy .env.example .env       # then fill in SESSION_SECRET, FILE_ROOTS=C:\dev\pi
 npm run db:dev               # terminal 1: a separate MongoDB on port 27018
 npm run db:init              # terminal 2: once, creates the replica set
 npm run seed                 # once: project P001, codes B01, AR, ST, and sample users
-npm run dev                  # app on http://localhost:5173
+npm run dev                  # app on http://localhost:5180
 ```
 
-Sample users: `admin`, `senior`, `senior2`, `junior`, `draftsman`. The password for all is `Studio-2026!`. The seed never runs on a database that already has users.
+Sample users: `admin`, the architects `senior`, `senior2` and `junior`, and `draftsman`. The password for all is `Studio-2026!`. The seed never runs on a database that already has users.
 
 ## Test it
 
@@ -51,9 +51,9 @@ Do steps 1–3 while the computer has internet, or copy the finished folder (inc
    `New-NetFirewallRule -DisplayName "PIMS" -Direction Inbound -Protocol TCP -LocalPort 443 -RemoteAddress LocalSubnet -Action Allow`
 10. Open `https://pims-server` from another computer.
 
-Then, as administrator in the app: check **Settings** (numbering first, it locks after the first number), add **Code lists** and **Users**. A Senior Architect or the administrator creates each project, and the administrator adds the **Project members**. Each project needs two Senior Architects, because nobody can check their own work.
+Then, as administrator in the app: check **Settings** (numbering first, it locks after the first number), add **Code lists** and **Users**. An Architect or the administrator creates each project, and the administrator adds the **Project members**. Each project needs two Architects, because nobody can check their own work.
 
-**Update:** make a backup, stop the service, replace the files (keep `.env`), run `npm ci` and `npm run build`, start the service.
+**Update:** make a backup, stop the service, replace the files (keep `.env`), run `npm ci`, `npm run migrate` (it makes its own backup and does nothing when the database is up to date) and `npm run build`, start the service.
 
 ## Backup and restore
 
@@ -78,8 +78,8 @@ Submitted report entries are never edited. Amendments are stored separately and 
 | Code lists | Classification accepts discipline and deliverable codes | Code lists |
 | Project code | G, R or C + project number + year, for example `G1_2026` | `projectCode` in `shared/src/schemas` |
 | Task and entry numbers | `G1_2026_DPR_LOGS_01`: one sequence per folder, shared by tasks and entries, from 01 | `numbering.ts` |
-| LOGS folder in the Files tab | Lists every task and entry of all folders in the same part (DPR or WORKING), newest first | `Projects.tsx` |
-| Serial number in projects without DPR and WORKING folders | One sequence per project + domain + classification, from 101, never reset | Settings, before the first number |
+| LOGS folder in the Files tab | Lists every task and entry of all folders in the same part (DPR or GFC), newest first | `Projects.tsx` |
+| Serial number in projects without DPR and GFC folders | One sequence per project + domain + classification, from 101, never reset | Settings, before the first number |
 | Revision names | R0, R1, R2 | Settings |
 | Approval authority | Given per person and project; a new project's creator does not get it automatically | Project members |
 | Studio Coordinator check | Off | Settings, and a right in Project members |
@@ -87,7 +87,7 @@ Submitted report entries are never edited. Amendments are stored separately and 
 | Late daily reports | Up to 7 days | Settings |
 | Deleting | Administrators delete projects, entries and tasks; an assigner can delete own tasks, an author own unverified entries. Not possible once hours are reported, an entry was reviewed, or a transmittal is issued. Files stay on the server; codes with used numbers are not given out again | `deletions.ts` |
 | Location of new projects | Settings, *Projects folder on the office server* (saved in MongoDB). When empty, the first `FILE_ROOTS` entry | Settings |
-| New project folders | `<that location>\government projects\2026\72 Name`, with the studio's DPR and WORKING folders | Settings |
+| New project folders | `<that location>\government projects\2026\72 Name`, with the studio's DPR and GFC folders | Settings |
 | Project number in the year folder | Next free number per kind and year; can be changed in the form | New project form |
 | Save folder shown on register items | The project folder | Settings |
 | Transmittal number | TR-YYYY-NNNN, given at approval | Settings |

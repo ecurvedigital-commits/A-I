@@ -102,7 +102,7 @@ function EntryForm({ date, report, entry, onClose }: { date: string; report: Rep
 
   return (
     <FormDialog title={amend ? 'Amend line' : entry ? 'Edit line' : 'Add work'} onClose={onClose} busy={save.isPending} action={amend ? 'Save amendment' : 'Save line'} onSubmit={() => (entry || (chosen && !already)) && void send()}>
-      {!entry && (tasks.data && !list.length ? <Alert severity="info">You have no open tasks. Ask your Senior Architect to assign one.</Alert> : <>
+      {!entry && (tasks.data && !list.length ? <Alert severity="info">You have no open tasks. Ask your Architect to assign one.</Alert> : <>
         <TextField select label="Item (leave empty for meetings and site visits)" value={itemId} onChange={(e) => setItem(e.target.value)}><MenuItem value=""><em>No item</em></MenuItem>{items.map((i) => <MenuItem key={i._id} value={i._id}>{i.number} {i.title}</MenuItem>)}</TextField>
         <TextField select required label="Task" value={chosen} onChange={(e) => setTask(e.target.value)}>{fitting.map((t) => <MenuItem key={t._id} value={t._id}>{t.title} ({t.projectId.code})</MenuItem>)}</TextField>
         {already && <Alert severity="warning">This work is already on the report. Edit that line instead.</Alert>}

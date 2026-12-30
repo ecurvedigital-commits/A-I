@@ -22,3 +22,4 @@ if (-not $Yes) {
 if ($LASTEXITCODE -ne 0) { throw "The restore failed (code $LASTEXITCODE). Do not start the app. Try again or use another backup." }
 Write-Host 'Restore finished. Start the PIMS service again.'
 Write-Host 'Issued transmittal PDFs are in the "transmittals" folder next to the backup. Copy missing ones back to DATA_DIR\transmittals.'
+Write-Host 'Pictures of finished work are in the "work-images" folder next to the backup. Copy missing ones back to DATA_DIR\work-images.'
