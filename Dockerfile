@@ -11,6 +11,7 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY scripts/hosting-build.mjs scripts/
 COPY shared/package.json shared/
 COPY server/package.json server/
 COPY client/package.json client/

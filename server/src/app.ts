@@ -14,7 +14,11 @@ import { AppError } from './utils/errors.ts';
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  if (config.behindProxy) app.set('trust proxy', 1); // the real address of the visitor, needed for the login limit
+  if (config.behindProxy) {
+    app.set('trust proxy', 1); // the real address of the visitor, needed for the login limit
+    // Not every web server says that the visitor uses HTTPS. Without it the login cookie would never be sent.
+    app.use((req, _res, next) => { req.headers['x-forwarded-proto'] ??= 'https'; next(); });
+  }
   app.use(helmet({
     strictTransportSecurity: config.behindProxy, // the office certificate is self-made; HSTS would lock staff out if it is renewed badly
     contentSecurityPolicy: {
