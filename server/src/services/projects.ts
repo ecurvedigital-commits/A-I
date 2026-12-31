@@ -9,7 +9,7 @@ import {
   effectiveFlags, isAdmin, projectAccess, requireAdmin, requireFlag, requireManager, type Actor,
 } from '../policies/permissions.ts';
 import { badRequest, conflict, notFound } from '../utils/errors.ts';
-import { checkProjectFolder, fileError, joinInside, onDisk, resolveInside } from '../utils/safePath.ts';
+import { checkProjectFolder, ensureProjectsRoot, fileError, joinInside, onDisk, resolveInside } from '../utils/safePath.ts';
 import { withTx } from '../utils/tx.ts';
 import { audit } from './audit.ts';
 import { getSettings, projectRoots } from './settings.ts';
@@ -78,7 +78,7 @@ export async function newProjectOptions(actor: Actor, category: ProjectCategory,
 /** Makes the project folder with its standard folders. If anything fails, the new and still empty folders are taken away again. */
 async function makeProjectFolders(data: z.output<typeof createProjectSchema>) {
   const { root, relative, full } = await yearFolder(data.category, data.year);
-  if (!(await isFolder(root))) throw fileError(new Error('The file server root is missing'));
+  await ensureProjectsRoot(root, config.allowLocalPaths && config.fileRoots.includes(root));
   const folderPath = path.win32.join(full, `${data.serial} ${data.name}`);
   const folders = new Set<string>(); // parents always come before their children
   for (const line of (await getSettings()).folderTemplate) {

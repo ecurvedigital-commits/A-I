@@ -19,6 +19,7 @@ import { Link, NavLink } from 'react-router';
 import type { Role } from '@pims/shared';
 import { api } from '../api/client';
 import type { Inbox } from '../api/types';
+import { Alerts } from '../components/Alerts';
 import { label } from '../components/format';
 import { useAction, useApi, useAppInfo } from '../hooks/data';
 import { hasTab } from './tabs';
@@ -46,6 +47,7 @@ export function MainLayout({ user, children }: { user: { name: string; role: Rol
     <Box sx={{ display: 'flex' }}>
       <AppBar position="fixed" color="inherit" elevation={0} className="no-print" sx={{ width: `calc(100% - ${WIDTH}px)`, ml: `${WIDTH}px`, borderBottom: 1, borderColor: 'divider' }}>
         <Toolbar variant="dense" sx={{ gap: 1.5, justifyContent: 'flex-end' }}>
+          <Alerts />
           <span className="flex size-8 items-center justify-center rounded-full bg-blueprint font-din font-semibold text-white" aria-hidden>{user.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
           <Typography sx={{ lineHeight: 1.2 }}><strong>{user.name}</strong><Typography component="span" color="text.secondary" sx={{ display: 'block', fontSize: '.85em' }}>{label(user.role)}</Typography></Typography>
           <Button component={Link} to="/password" size="small">Password</Button>

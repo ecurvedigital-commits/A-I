@@ -27,6 +27,7 @@ async function open(username) {
   page.setDefaultTimeout(10_000);
   page.on('pageerror', (e) => problems.push(`${username}: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && problems.push(`${username}: ${m.text()}`));
+  page.on('response', (r) => r.status() === 404 && console.log(`   404 for ${username}: ${r.url()} on ${page.url()}`));
   page.on('request', (r) => /^https?:/.test(r.url()) && !r.url().startsWith(url) && problems.push(`Outside request: ${r.url()}`));
   await page.goto(url);
   await page.getByLabel('Username').fill(username);
@@ -611,6 +612,7 @@ try {
   step('admin deletes a user');
   await admin.goto(`${url}/tasks`);
   await admin.getByRole('link', { name: 'Check the staircase' }).click();
+  await senior.goto(`${url}/tasks`); // away from the task that is deleted now
   await button(admin, 'Delete task').click();
   await admin.getByRole('dialog').getByRole('button', { name: 'Delete task' }).click();
   await admin.getByRole('heading', { name: 'Tasks', exact: true }).waitFor();
@@ -621,6 +623,34 @@ try {
   await admin.getByRole('dialog').getByRole('button', { name: 'Delete project' }).click();
   await admin.getByRole('row', { name: /G1_2026/ }).waitFor({ state: 'detached' });
   step('admin deletes an entry, a task and a project');
+  // Sound and message: a sound is counted by the tones the page starts.
+  await draftsman.goto(url);
+  await draftsman.evaluate(() => { window.tones = 0; const make = AudioContext.prototype.createOscillator; AudioContext.prototype.createOscillator = function () { window.tones++; return make.call(this); }; });
+  const bell = draftsman.getByRole('button', { name: 'Sound for new messages' });
+  await bell.click(); // off
+  await bell.click(); // on, with a sample
+  const tones = () => draftsman.evaluate(() => window.tones);
+  if (await tones() !== 3) problems.push('The bell does not give a sample sound');
+  await draftsman.waitForTimeout(1500);
+  const give = (title) => admin.evaluate(async (name) => {
+    const get = async (path) => (await fetch(`/api${path}`)).json();
+    const [me, users, projects] = await Promise.all([get('/auth/me'), get('/users'), get('/projects')]);
+    const by = (username) => users.find((u) => u.username === username)._id;
+    const r = await fetch('/api/tasks', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': me.csrfToken }, body: JSON.stringify({ projectId: projects.find((p) => p.code === 'P001')._id, ownerId: by('senior'), draftsmanIds: [by('draftsman')], title: name, workType: 'DRAWING', deadline: null }) });
+    if (!r.ok) throw new Error(await r.text());
+  }, title);
+  await give('Sound check');
+  const news = draftsman.getByRole('status', { name: 'New message' });
+  await news.getByText(/New task: .*Sound check/).waitFor({ timeout: 15_000 });
+  if (await tones() !== 6) problems.push(`A new task made ${await tones() - 3} tones, expected 3`);
+  await shot(draftsman, '42-new-message');
+  await news.getByRole('button', { name: 'Open' }).click();
+  await draftsman.getByRole('heading', { name: /Sound check/ }).first().waitFor();
+  await bell.click(); // off: the message still comes, without a sound
+  await give('Silent check');
+  await news.getByText(/Silent check/).waitFor({ timeout: 15_000 });
+  if (await tones() !== 6) problems.push('A sound was made although it is off');
+  step('a new task gives a sound and a message, and the sound can be turned off');
   await admin.goto(`${url}/admin/members`);
   await choose(admin, 'Project', 'P001');
   await admin.getByText('Sample Junior').waitFor();

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { checkProjectFolder, joinInside } from '../src/utils/safePath.ts';
+import { checkProjectFolder, ensureProjectsRoot, joinInside } from '../src/utils/safePath.ts';
 import { ALL, login, makeProject, projectDir, start, stop, writePdf, type Client } from './helpers.ts';
 
 let senior: Client, admin: Client, projectId: string;
@@ -118,4 +118,13 @@ test('the location of new projects can be changed in the settings', async () => 
   const project = await admin.send('post', '/projects', { ...auditorium, serial: '95', name: 'Office' }, 201);
   expect(project.folderPath).toBe(path.join(office, 'government projects', '2026', '95 Office'));
   await admin.send('get', `/files?projectId=${projectId}`, undefined, 200); // older projects keep working
+});
+
+test('a projects folder that cannot be opened is explained, and never made on Windows', async () => {
+  const missing = path.join(root, 'no-such-root');
+  await expect(ensureProjectsRoot(root, true)).resolves.toBeUndefined();
+  await expect(ensureProjectsRoot('\\\\Server007\\d\\projects', true, true)).rejects.toMatchObject({ status: 503, message: expect.stringContaining('Linux web server') });
+  await expect(ensureProjectsRoot('C:\\dev\\files', true, true)).rejects.toMatchObject({ status: 503, message: expect.stringContaining('Linux web server') });
+  await expect(ensureProjectsRoot(missing, true, false)).rejects.toMatchObject({ status: 503, message: expect.stringContaining('FILE_ROOTS') });
+  expect(fs.existsSync(missing)).toBe(false);
 });

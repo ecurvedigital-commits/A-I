@@ -49,6 +49,28 @@ export async function resolveInside(root: string, relative: string): Promise<str
   }
 }
 
+/**
+ * Makes sure the folder that holds all projects can be used. On a Linux web server an own folder such as /data/projects is made
+ * when it is missing. A Windows or network path is never made: there it means a wrong setting or an office server that is off.
+ */
+export async function ensureProjectsRoot(root: string, mayCreate: boolean, onLinux = linux): Promise<void> {
+  const disk = onLinux ? root.replaceAll('\\', '/') : root;
+  const problem = (hint: string) => new AppError(503, 'FILE_SERVER_UNAVAILABLE', `The projects folder ${root} cannot be opened. ${hint}`);
+  const stat = await fs.stat(disk).catch((err: NodeJS.ErrnoException) => err);
+  if (!(stat instanceof Error)) {
+    if (stat.isDirectory()) return;
+    throw problem('It is a file, not a folder. Correct FILE_ROOTS or the projects folder in Settings.');
+  }
+  console.error('Projects folder', root, stat.message);
+  if (!onLinux) throw problem('Check that the file server is on, and that FILE_ROOTS or the projects folder in Settings is correct.');
+  if (!/^\/[^/]/.test(disk)) throw problem('This app runs on a Linux web server, which cannot open Windows or office network folders. Set FILE_ROOTS to a folder on the web server.');
+  if (stat.code !== 'ENOENT' || !mayCreate) throw problem('Check that the folder exists and that the app has permission to use it.');
+  try { await fs.mkdir(disk, { recursive: true }); } catch (err) {
+    console.error('Projects folder could not be made', root, (err as Error).message);
+    throw problem('It does not exist and the app has no permission to make it. Set FILE_ROOTS to a folder the app can write to.');
+  }
+}
+
 const isNetworkPath = (folder: string) => /^\\\\[^\\?.][^\\]*\\[^\\]+/.test(folder);
 /** Checks the folder that holds all projects, as typed in the settings. It must exist now, so a typing mistake is noticed at once. */
 export async function checkProjectsRoot(folder: string, allowLocal: boolean): Promise<string> {
