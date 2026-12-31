@@ -120,11 +120,12 @@ export const addTokenSchema = tokenSchema.extend({ submit: z.boolean().default(f
 /** Values of the columns that the administrator added, by the key of the column. */
 const ownValues = z.record(z.string().max(40), z.string().trim().max(1000)).optional();
 /** The token sheet: each row becomes a token of a task. The title is the description of the task. Without "assignedTo" it is the person's own work. */
+const sheetFields = {
+  tokenType: optionalText(20), title: optionalText(1000), dueDate: optionalDate, priority: optionalText(20), custom: ownValues,
+  domainCode: optionalText(20), disciplineCode: optionalText(20), deliverableCode: optionalText(20),
+};
 export const tokenSheetSchema = z.object({
-  rows: z.array(z.object({
-    taskId: objectId, tokenType: optionalText(20), title: optionalText(1000), dueDate: optionalDate, priority: optionalText(20), custom: ownValues,
-    domainCode: optionalText(20), disciplineCode: optionalText(20), deliverableCode: optionalText(20), assignedTo: objectId.optional(),
-  })).min(1, 'Fill in at least one row').max(50),
+  rows: z.array(z.object({ taskId: objectId, ...sheetFields, assignedTo: objectId.optional() })).min(1, 'Fill in at least one row').max(50),
 });
 const emptyIsNull = z.literal('').transform(() => null);
 /** Changes to existing tokens. Fields that are left out stay as they are. */
@@ -135,7 +136,7 @@ export const editTokensSchema = z.object({
     domainCode: z.string().trim().max(20).optional(), disciplineCode: z.string().trim().max(20).optional(), deliverableCode: z.string().trim().max(20).optional(), custom: ownValues,
   })).min(1).max(200).refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length, 'Each token can be listed once'),
 });
-export const createTaskSchema = z.object({ projectId: objectId, ownerId: objectId, folder: optionalText(300), ...taskFields, draftsmanIds: z.array(objectId).max(50).default([]), tokens: z.array(tokenSchema).max(50).default([]) });
+export const createTaskSchema = z.object({ projectId: objectId, ownerId: objectId, folder: optionalText(300), ...taskFields, draftsmanIds: z.array(objectId).max(50).default([]), /** The same columns as the token sheet. */ tokens: z.array(z.object({ ...sheetFields, assignedTo: objectId })).max(50).default([]) });
 /** People that are left out stay as they are. */
 export const updateTaskSchema = z.object({ ...taskFields, priority: z.enum(TASK_PRIORITIES).optional(), ownerId: objectId.optional(), draftsmanIds: z.array(objectId).max(50).optional() });
 export const linkItemSchema = z.object({ registerItemId: objectId });

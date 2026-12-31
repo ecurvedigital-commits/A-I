@@ -201,13 +201,21 @@ try {
   await senior.goto(`${url}/tasks`);
   await senior.getByRole('link', { name: 'Create task' }).click();
   await senior.getByRole('textbox', { name: 'Title', exact: true }).fill('Kitchen details');
-  if (await senior.getByLabel(/Priority|Description|Assigned architect/).count()) problems.push('Create task asks for more than it needs');
+  if (await senior.getByLabel(/^(Priority|Description|Assigned architect)$/).count()) problems.push('Create task asks for more than it needs');
   await senior.getByLabel('Assigned draftsmen').click();
-  await senior.getByRole('option', { name: /Draftsman/ }).click();
+  await senior.getByRole('option', { name: 'Sample Draftsman (Draftsman)' }).click();
   await senior.keyboard.press('Escape');
   for (const [i, title] of ['Cabinet plan', 'Cabinet sections'].entries()) {
-    await button(senior, '+ Add Token').click();
-    await senior.getByRole('group', { name: `Token ${i + 1}` }).getByLabel('Token title').fill(title);
+    if (i) await button(senior, '+ Add Token').click();
+    await senior.getByLabel(`Description, row ${i + 1}`, { exact: true }).fill(title);
+    if (!i) {
+      await button(senior, 'Create task').click();
+      await senior.getByText('Fill in the red fields first.').waitFor();
+    }
+    for (const [name, code] of [['Token type', 'PRODUCTION'], ['Domain', 'B01'], ['Discipline', 'AR'], ['Priority', 'HIGH']]) await senior.getByLabel(`${name}, row ${i + 1}`, { exact: true }).selectOption(code);
+    await senior.getByLabel(`Deliverable, row ${i + 1}`, { exact: true }).selectOption({ label: 'Drawing' });
+    await senior.getByLabel(`Deadline, row ${i + 1}`, { exact: true }).fill('2030-01-20');
+    if (await senior.getByLabel(`Assigned to, row ${i + 1}`, { exact: true }).inputValue() === '') problems.push('The only draftsman of a new task is not filled in');
   }
   await shot(senior, '30-create-task');
   await button(senior, 'Create task').click();

@@ -14,7 +14,7 @@ import { audit, notify } from './audit.ts';
 import { checkFolder, requireStage } from './folders.ts';
 import { folderSequence, issueNumber, nextTaskNo, prepareCounter, TASK_COUNTER, tokenCounter } from './numbering.ts';
 import { checkTeam, joinProject } from './taskTeam.ts';
-import { createTokens, lockTask, requireNoTokens, taskTokens, withProgress, withTokens } from './tokens.ts';
+import { checkRows, createTokens, lockTask, requireNoTokens, taskTokens, withProgress, withTokens } from './tokens.ts';
 import { applyTransition } from './transition.ts';
 import type { Id } from '../utils/id.ts';
 
@@ -63,12 +63,13 @@ async function checkItems(projectId: Id, ids: string[]) {
 }
 
 /** Creates the task with its tokens in one step: either everything is saved or nothing is. */
-export async function createTask(actor: Actor, { tokens, ...data }: z.output<typeof createTaskSchema>) {
+export async function createTask(actor: Actor, { tokens: rows, ...data }: z.output<typeof createTaskSchema>) {
   requireManager(actor);
   await openProjectAccess(actor, data.projectId);
-  if (same(data.ownerId, actor.id) && !data.draftsmanIds.length && !tokens.length) {
+  if (same(data.ownerId, actor.id) && !data.draftsmanIds.length && !rows.length) {
     throw badRequest('You cannot assign a task to yourself alone, because nobody may accept their own work. Add draftsmen or tokens, or choose another Architect.');
   }
+  const tokens = await checkRows(actor, rows, 'Token');
   const { draftsmanIds, joins } = await checkTeam(actor, data.projectId, { ...data, assignees: tokens.map((t) => t.assignedTo) });
   const registerItemIds = await checkItems(data.projectId, data.registerItemIds);
   const folder = await checkFolder(actor, data.projectId, data.folder);

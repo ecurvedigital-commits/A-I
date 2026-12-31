@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Button, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useFieldArray, useForm } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { z } from 'zod';
 import { createTaskSchema, showFolder, TASK_PRIORITIES, TASK_STATUSES, updateTaskSchema, WORK_TYPES } from '@pims/shared';
@@ -18,6 +18,7 @@ import { useAction, useApi, useDelete, useIsAdmin, useMe, useMembers, useStage }
 import { CompleteTask, useCanComplete } from './MyWork';
 import { TaskCards } from './TaskCards';
 import { TaskTokens } from './Tokens';
+import { useTaskSheet } from './TokenSheet';
 
 /** Who can be chosen: an administrator can choose anyone, others choose from the members of the project. */
 export function usePeople(projectId: string) {
@@ -93,15 +94,14 @@ function NewTaskForm({ projectId, folder }: { projectId: string; folder: string 
     resolver: zodResolver(createTaskSchema),
     defaultValues: {
       projectId, folder, ownerId: me.role === 'ARCHITECT' ? me.id : '', draftsmanIds: [] as string[], title: '', scope: '', workType: 'DRAWING' as const, priority: 'MEDIUM' as const,
-      expectedDeliverable: '', deadline: '', registerItemIds: [] as string[], tokens: [] as { title: string; description: string; assignedTo: string; dueDate: string }[],
+      expectedDeliverable: '', deadline: '', registerItemIds: [] as string[],
     },
   });
-  const tokens = useFieldArray({ control, name: 'tokens' });
   useEffect(() => { if (onlyArchitect && !getValues('ownerId')) setValue('ownerId', onlyArchitect); }, [onlyArchitect, getValues, setValue]);
-  const chosen = watch('draftsmanIds') ?? [];
-  const save = useAction((v: z.output<typeof createTaskSchema>) => api.post<Task>('/tasks', v), 'Task created', (t) => go(`/tasks/${t._id}`));
+  const tokens = useTaskSheet(projectId, watch('draftsmanIds') ?? []);
+  const save = useAction((v: object) => api.post<Task>('/tasks', v), 'Task created', (t) => go(`/tasks/${t._id}`));
   return (
-    <form noValidate onSubmit={handleSubmit((v) => save.mutate(v))}>
+    <form noValidate onSubmit={handleSubmit((v) => { const list = tokens.collect(); if (list) save.mutate({ ...v, tokens: list }); }, () => { tokens.collect(); })}>
       <Section title="Task">
         <div className="grid grid-cols-2 gap-3 max-[900px]:grid-cols-1">
           <TextInput control={control} name="title" label="Title" autoFocus />
@@ -111,14 +111,9 @@ function NewTaskForm({ projectId, folder }: { projectId: string; folder: string 
           <div className="col-span-full empty:hidden"><FolderInput control={control} name="folder" projectId={projectId} stage={stage.data} /></div>
         </div>
       </Section>
-      <Section title="Tokens" action={<Button variant="outlined" onClick={() => tokens.append({ title: '', description: '', assignedTo: chosen.length === 1 ? chosen[0] : '', dueDate: '' })}>+ Add Token</Button>}>
-        {!tokens.fields.length && <Typography color="text.secondary">Optional. You can also add tokens later.</Typography>}
-        <Stack sx={{ gap: 1.5 }}>{tokens.fields.map((field, i) => (
-          <Paper key={field.id} variant="outlined" role="group" aria-label={`Token ${i + 1}`} sx={{ p: 1.5, display: 'grid', gap: 1.5, alignItems: 'start', gridTemplateColumns: { xs: '1fr', lg: '2fr 1fr auto' } }}>
-            <TextInput control={control} name={`tokens.${i}.title`} label="Token title" />
-            <SelectInput control={control} name={`tokens.${i}.assignedTo`} label="Assigned to" options={draftsmen} />
-            <Button color="error" onClick={() => tokens.remove(i)} aria-label={`Remove token ${i + 1}`}>Remove</Button>
-          </Paper>))}</Stack>
+      <Section title="Tokens" action={<Button variant="outlined" disabled={tokens.full} onClick={tokens.add}>+ Add Token</Button>}>
+        <Typography color="text.secondary" sx={{ mb: 1.5 }}>Optional. Each row is one token; empty rows are left out. You can also add tokens later.</Typography>
+        {tokens.sheet}
       </Section>
       <Stack direction="row" sx={{ gap: 1, justifyContent: 'flex-end' }}><Button onClick={() => go(-1)}>Go back</Button><Button type="submit" variant="contained" size="large" loading={save.isPending}>Create task</Button></Stack>
     </form>

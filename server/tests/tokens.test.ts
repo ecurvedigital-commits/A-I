@@ -21,7 +21,7 @@ beforeAll(async () => {
 });
 afterAll(stop);
 
-const token = (assignedTo: string, over: object = {}) => ({ title: 'Token', assignedTo, ...over });
+const token = (assignedTo: string, over: object = {}) => ({ title: 'Token', assignedTo, tokenType: 'PRODUCTION', dueDate: '2030-01-15', ...over });
 const newTask = (by: Client, over: object = {}, status = 201) =>
   by.send('post', '/tasks', { projectId, ownerId: architect.id, title: 'Plan', workType: 'DRAWING', draftsmanIds: [drafter.id], ...over }, status);
 const read = (id: string, by = architect) => by.send('get', `/tasks/${id}`, undefined, 200);
@@ -41,6 +41,18 @@ test('a task is created with its tokens, and typed numbers are ignored', async (
   expect(full).toMatchObject({ priority: 'HIGH', status: 'PENDING', progress: { approved: 0, total: 2 } });
   const next = await newTask(architect, { tokens: [token(drafter.id)] });
   expect((await read(next._id)).tokens[0].tokenNo).toBe(`${next.taskNo}-T01`); // starts again for each task
+});
+
+test('the tokens of a new task have every column of the sheet, with the same checks', async () => {
+  const column = await admin.send('post', '/token-columns', { name: 'Sheet size', kind: 'TEXT' }, 201);
+  const all = { domainCode: 'B01', disciplineCode: 'AR', priority: 'HIGH', custom: { [column.key]: 'A1' } };
+  const task = await newTask(architect, { tokens: [token(drafter.id, all)] });
+  expect((await read(task._id)).tokens[0]).toMatchObject({ title: 'Token', tokenType: 'PRODUCTION', dueDate: '2030-01-15', ...all });
+  const before = await Task.countDocuments();
+  for (const wrong of [{ tokenType: '' }, { dueDate: '' }, { disciplineCode: 'NOPE' }, { priority: 'NOPE' }, { custom: { nope: 'x' } }]) await newTask(architect, { tokens: [token(drafter.id, wrong)] }, 400);
+  expect(await Task.countDocuments()).toBe(before);
+  await Token.deleteMany({ taskId: task._id });
+  await admin.send('delete', `/token-columns/${column._id}`, undefined, 200);
 });
 
 test('nothing is saved when one token is wrong', async () => {

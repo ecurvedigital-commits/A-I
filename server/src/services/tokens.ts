@@ -223,21 +223,25 @@ async function valueCheck(actor: Actor) {
     }
   };
 }
+/** Checks new rows of the sheet. Without a description column, a token is called after its deliverable and type, or else after its number. */
+export async function checkRows<T extends Values>(actor: Actor, rows: T[], name = 'Row') {
+  const check = await valueCheck(actor);
+  const labels = new Map((await Code.find().lean()).map((c) => [`${c.type} ${c.code}`, c.label]));
+  return rows.map((row, i) => {
+    check(row, `${name} ${i + 1}`);
+    return { ...row, title: row.title || [labels.get(`DELIVERABLE ${row.deliverableCode}`), labels.get(`TOKEN_TYPE ${row.tokenType}`)].filter(Boolean).join(' – '), description: '' };
+  });
+}
 /**
  * The token sheet, for one or more tasks. A draftsman hands in finished work of their own; an Architect or administrator assigns work.
  * Either every row is saved or none is.
  */
 export async function createSheet(actor: Actor, { rows }: Sheet) {
   const leads = isManager(actor);
-  const check = await valueCheck(actor);
-  /** Without a description column, a token is called after its deliverable and type, or else after its number. */
-  const labels = new Map((await Code.find().lean()).map((c) => [`${c.type} ${c.code}`, c.label]));
-  const nameOf = (r: Sheet['rows'][number]) => [labels.get(`DELIVERABLE ${r.deliverableCode}`), labels.get(`TOKEN_TYPE ${r.tokenType}`)].filter(Boolean).join(' – ');
-  const work = rows.map(({ assignedTo, ...row }, i) => {
-    check(row, `Row ${i + 1}`);
+  const work = (await checkRows(actor, rows)).map(({ assignedTo, ...row }, i) => {
     if (leads && !assignedTo) throw badRequest(`Row ${i + 1}: choose a draftsman.`);
     if (!leads && assignedTo && !same(assignedTo, actor.id)) throw forbidden('You can add tokens for yourself only.');
-    return { ...row, title: row.title || nameOf(row), description: '', assignedTo: assignedTo ?? actor.id };
+    return { ...row, assignedTo: assignedTo ?? actor.id };
   });
   const taskIds = [...new Set(rows.map((r) => r.taskId))].sort(); // always locked in the same order
   const joining = new Map<string, string[]>();

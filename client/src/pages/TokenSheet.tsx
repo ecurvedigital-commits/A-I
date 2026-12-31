@@ -70,6 +70,20 @@ function useOptions() {
 const Text = ({ value, onChange, max, disabled, ...aria }: CellProps & { value: string; disabled?: boolean; onChange: (value: string) => void; max: number }) =>
   <InputBase disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} multiline fullWidth inputProps={{ ...aria, maxLength: max }} sx={{ px: 1, py: 0.9, font: 'inherit' }} />;
 
+/** Copies a row into the next empty row, without the description. */
+const copyRow = (list: Row[], row: Row): Row[] => {
+  const values = { ...row.values, title: '' };
+  const from = list.findIndex((r) => r.key === row.key);
+  const free = list.findIndex((r, i) => i > from && !isUsed(r));
+  return free >= 0 ? list.map((r, i) => (i === free ? { ...r, values } : r)) : list.length < MAX_ROWS ? [...list, newRow(values)] : list;
+};
+const RowActions = ({ row, index, only, onCopy, onRemove }: { row: Row; index: number; only: boolean; onCopy: () => void; onRemove: () => void }) => (
+  <Stack direction="row" sx={{ justifyContent: 'center', pt: 0.4 }}>
+    <IconButton size="small" title="Copy to the next row" aria-label={`Copy row ${index + 1}`} disabled={!isUsed(row)} onClick={onCopy}><ContentCopy fontSize="inherit" /></IconButton>
+    <IconButton size="small" title="Remove this row" aria-label={`Remove row ${index + 1}`} disabled={only} onClick={onRemove}><Close fontSize="inherit" /></IconButton>
+  </Stack>
+);
+
 /** The table itself. The two sheets below decide what is in the special cells. */
 function Grid({ rows, heads, checked, isMissing, isLocked, set, number, special, actions }: {
   rows: Row[]; heads: Head[]; checked: boolean; isMissing: (row: Row, field: string) => boolean; isLocked?: (row: Row, field: string) => boolean; set: (key: number, field: string, value: string) => void;
@@ -192,13 +206,6 @@ function NewTokens({ columns, tasks, leads, onClose }: { columns: TokenColumn[];
     setRows((list) => list.map((r) => (r.key === key ? { ...r, values: { ...r.values, [field]: value, ...(field === 'projectId' ? { taskId: '', assignedTo: '' } : {}) } } : r)));
   const setPlace = (key: number, taskId: string) =>
     setRows((list) => list.map((r) => (r.key === key ? { ...r, values: { ...r.values, taskId, projectId: tasks.find((t) => t._id === taskId)?.projectId._id ?? '', assignedTo: '' } } : r)));
-  /** The copy goes into the next empty row, without the description. */
-  const copy = (row: Row) => setRows((list) => {
-    const values = { ...row.values, title: '' };
-    const from = list.findIndex((r) => r.key === row.key);
-    const free = list.findIndex((r, i) => i > from && !isUsed(r));
-    return free >= 0 ? list.map((r, i) => (i === free ? { ...r, values } : r)) : list.length < MAX_ROWS ? [...list, newRow(values)] : list;
-  });
   const fields = ['taskId', ...(personAbove ? ['assignedTo'] : []), ...heads.map((h) => h.key).filter((k) => !['tokenNo', 'projectId', 'taskId'].includes(k))];
   const save = useAction(() => api.post<{ tokenNo: string }[]>('/tokens/sheet', { rows: used.map((r) => toBody(heads, fields, r)) }), undefined, (made) => {
     toast(`${leads ? 'Assigned' : 'Sent for approval'}: ${made.length > 3 ? `${made.length} tokens` : made.map((t) => shortTokenNo(t.tokenNo)).join(', ')}`, 'success');
@@ -222,11 +229,7 @@ function NewTokens({ columns, tasks, leads, onClose }: { columns: TokenColumn[];
               if (joined) return <Choice {...aria} value={at(row, 'taskId')} options={places} onChange={(v) => setPlace(row.key, v)} />;
               return <Choice {...aria} value={at(row, field)} options={field === 'projectId' ? projects : tasksOf(at(row, 'projectId'))} onChange={change} />;
             }}
-            actions={(row, i) => (
-              <Stack direction="row" sx={{ justifyContent: 'center', pt: 0.4 }}>
-                <IconButton size="small" title="Copy to the next row" aria-label={`Copy row ${i + 1}`} disabled={!isUsed(row)} onClick={() => copy(row)}><ContentCopy fontSize="inherit" /></IconButton>
-                <IconButton size="small" title="Remove this row" aria-label={`Remove row ${i + 1}`} disabled={rows.length === 1} onClick={() => setRows(rows.filter((x) => x.key !== row.key))}><Close fontSize="inherit" /></IconButton>
-              </Stack>)} />
+            actions={(row, i) => <RowActions row={row} index={i} only={rows.length === 1} onCopy={() => setRows((list) => copyRow(list, row))} onRemove={() => setRows(rows.filter((x) => x.key !== row.key))} />} />
           <Button sx={{ mt: 1.5 }} disabled={rows.length >= MAX_ROWS} onClick={() => setRows([...rows, newRow()])}>+ Add row</Button>
           {checked && !used.length && <Alert severity="error" sx={{ mt: 1 }}>Fill in at least one row.</Alert>}
           {checked && incomplete && <Alert severity="error" sx={{ mt: 1 }}>Fill in the red fields first.</Alert>}
@@ -234,6 +237,40 @@ function NewTokens({ columns, tasks, leads, onClose }: { columns: TokenColumn[];
       )}
     </SheetDialog>
   );
+}
+
+// --- Tokens of a new task ---
+const PERSON: Head = { key: 'assignedTo', name: 'Assigned to', width: WIDTHS.assignedTo, kind: 'FIXED', list: '', own: false };
+/** The same sheet inside the Create task form. The project and task are known there, and the numbers are given when the task is saved. */
+export function useTaskSheet(projectId: string, draftsmanIds: string[]) {
+  const [rows, setRows] = useState(() => [newRow()]);
+  const [checked, setChecked] = useState(false);
+  const columns = useTokenColumns();
+  const medium = useOptions()('TOKEN_PRIORITY').some((o) => o.value === 'MEDIUM') ? 'MEDIUM' : '';
+  const listed = headsOf(columns ?? []).filter((h) => !['tokenNo', 'projectId', 'taskId'].includes(h.key));
+  // Every token needs a person, also when that column was deleted.
+  const heads = listed.some((h) => h.key === 'assignedTo') ? listed : [...listed, PERSON];
+  const shown = rows.map((row) => (!isUsed(row) ? row : { ...row, values: {
+    ...row.values, priority: at(row, 'priority') || (heads.some((h) => h.key === 'priority') ? medium : ''), assignedTo: at(row, 'assignedTo') || (draftsmanIds.length === 1 ? draftsmanIds[0] : ''),
+  } }));
+  const used = shown.filter(isUsed);
+  const isMissing = (row: Row, field: string) => isUsed(row) && ['tokenType', 'title', 'assignedTo', 'dueDate'].includes(field) && !at(row, field).trim();
+  const incomplete = used.some((r) => heads.some((h) => isMissing(r, h.key)));
+  const set = (key: number, field: string, value: string) => setRows((list) => list.map((r) => (r.key === key ? { ...r, values: { ...r.values, [field]: value } } : r)));
+  return {
+    full: rows.length >= MAX_ROWS,
+    add: () => setRows((list) => [...list, newRow()]),
+    /** The filled rows for the server, or null when something is missing. The missing cells then turn red. */
+    collect: () => { setChecked(true); return incomplete ? null : used.map((r) => toBody(heads, heads.map((h) => h.key), r)); },
+    sheet: columns && (
+      <>
+        <Grid rows={shown} heads={heads} checked={checked} isMissing={isMissing} set={set} number={() => undefined}
+          special={(row, field, aria) => <DraftsmanChoice {...aria} projectId={projectId} value={at(row, field)} onChange={(v) => set(row.key, field, v)} />}
+          actions={(row, i) => <RowActions row={row} index={i} only={rows.length === 1} onCopy={() => setRows((list) => copyRow(list, row))} onRemove={() => setRows((list) => list.filter((x) => x.key !== row.key))} />} />
+        {checked && incomplete && <Alert severity="error" sx={{ mt: 1 }}>Fill in the red fields first.</Alert>}
+      </>
+    ),
+  };
 }
 
 // --- Existing tokens ---
